@@ -175,7 +175,7 @@ test('a session with others nested under it counts them by state', async ($, on)
 
   const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
   const text = JSON.stringify(await band.find({ key: 'sessions' }))
-  expect(text).toContain('SUB SESSIONS 5 · 2 working · 1 needs you')
+  expect(text).toContain('SUB SESSIONS 5 · 1 needs you · 2 working')
   expect(text).not.toContain('unread')
   await band.unmount()
 })

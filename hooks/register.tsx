@@ -1,12 +1,12 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { CacheFacts, Fold, SubSessions, Window } from '../types'
+import type { CacheFacts, Fold, SubSession, SubSessions, Window } from '../types'
 import {
-  MODELS, POSES, ROBO_H, ROBO_W, TTL_MIN, TTL_MS, WORD,
+  MODELS, POSES, ROBO_H, SCENE_W, TTL_MIN, TTL_MS, WORD,
   coldCost, costOf, familyOf, fmtIdle, kindOf, lit, mineModel, roboShapes, tok, usd,
 } from './cache-art'
-import type { CacheView, Mood } from './cache-art'
+import type { CacheView, Mood, Scene } from './cache-art'
 
 // A band above the prompt on the app's own surface, in the person's theme, with
 // dot-matrix bars. Shows how much of each usage window is LEFT, 7-day first, then
@@ -46,6 +46,7 @@ const cache = atom({ plugin: 'ribbon', key: 'cache' } as const, null as CacheFac
 const fold = atom({ plugin: 'ribbon', key: 'fold' } as const, null as Fold | null)
 
 const subs = atom({ plugin: 'ribbon', key: 'subs' } as const, null as SubSessions | null)
+const subsOpen = atom({ plugin: 'ribbon', key: 'subsOpen' } as const, false)
 
 /** How often a session that has sub sessions counts them again. */
 const SUBS_MS = 60_000
@@ -65,7 +66,7 @@ const callApp = async ($: EngineInterface, tool: string, args: Record<string, un
   return null
 }
 
-type SessionRow = { sessionId?: string; nestedUnder?: string; startedBy?: string; isArchived?: boolean; state?: string }
+type SessionRow = { sessionId?: string; nestedUnder?: string; startedBy?: string; isArchived?: boolean; state?: string; title?: string; link?: string }
 
 /** One list of sessions, or null when the app answered with words instead (none found, or too long). */
 const listSessions = async ($: EngineInterface, args: Record<string, unknown>): Promise<SessionRow[] | null> => {
@@ -75,6 +76,37 @@ const listSessions = async ($: EngineInterface, args: Record<string, unknown>): 
   } catch {
     return null
   }
+}
+
+/** Each state the sidebar marks, in the order the list and the counts show them. */
+const STATES: Array<{ state: string; word: string; many?: string; color: string }> = [
+  { state: 'needs_input', word: 'needs you', many: 'need you', color: 'warning' },
+  { state: 'failed', word: 'failed', color: 'error' },
+  { state: 'working', word: 'working', color: 'claude' },
+  { state: 'unread', word: 'unread', color: 'suggestion' },
+]
+const rank = (state: string): number => {
+  const i = STATES.findIndex(s => s.state === state)
+  return i < 0 ? STATES.length : i
+}
+/** Most sessions the open list shows; the sidebar has the rest. */
+const LIST_MAX = 10
+
+const LINK = /^claude:\/\/claude\.ai\/[\w/-]+$/
+
+/** Opens a session as a click on its link would; where the computer can't, beside this one. */
+const openSession = async ($: EngineInterface, row: SubSession): Promise<void> => {
+  try {
+    if (LINK.test(row.link) && (await $.process.run(['open', row.link], { timeoutMs: 5000 })).exitCode === 0) return
+  } catch {
+    // no `open` here: ask the app instead
+  }
+  try {
+    if (!(await $.mcp.call('ccd_window', 'open_session_in', { session_id: row.id, target: 'split' })).isError) return
+  } catch {
+    // said below
+  }
+  $.ui.toast(`Couldn't open "${row.title}". Open it from the sidebar.`)
 }
 
 /**
@@ -90,8 +122,11 @@ const countSubs = async ($: EngineInterface): Promise<void> => {
     if (self?.sessionId && lists.length > 0) {
       const rows = [...new Map(lists.flat().map(r => [r.sessionId, r] as const)).values()]
       const mine = rows.filter(r => (r.nestedUnder ?? r.startedBy) === self.sessionId && !r.isArchived)
+      const list = mine
+        .map(r => ({ id: r.sessionId ?? '', title: r.title || 'Untitled', state: r.state ?? 'idle', link: r.link ?? '' }))
+        .sort((a, b) => rank(a.state) - rank(b.state))
       const count = (state: string) => mine.filter(r => r.state === state).length
-      found = { total: mine.length, working: count('working'), waiting: count('needs_input'), unread: count('unread'), failed: count('failed') }
+      found = { total: mine.length, working: count('working'), waiting: count('needs_input'), unread: count('unread'), failed: count('failed'), list }
     }
   } catch {
     found = null
@@ -308,22 +343,48 @@ export const register: Register = on => {
 
     // A session that others are nested under says how they are doing, on a row of its own.
     const s = await read($, subs)
-    const counts: Array<[number, string, string]> = s
-      ? [[s.working, 'working', 'claude'], [s.waiting, s.waiting === 1 ? 'needs you' : 'need you', 'warning'], [s.failed, 'failed', 'error'], [s.unread, 'unread', 'suggestion']]
-      : []
-    const sessions = s && s.total > 0 ? (
+    const sum: Record<string, number> = s ? { needs_input: s.waiting, failed: s.failed, working: s.working, unread: s.unread } : {}
+    const counts = STATES.map(x => ({ ...x, n: sum[x.state] ?? 0 })).filter(x => x.n > 0)
+    // A count kept from an earlier version has no list yet.
+    const kids = isApp ? (s?.list ?? []) : []
+    const isListed = kids.length > 0 && (await read($, subsOpen))
+    const toggleList = async () => {
+      await update($, subsOpen, was => !was)
+      await countSubs($)
+    }
+    const tally = s && s.total > 0 ? (
       <Box key="sessions" flexDirection="row" flexWrap="wrap" paddingX={1}>
+        {kids.length > 0 ? <Text size={size} color={MUTED}>{isListed ? '▾ ' : '▸ '}</Text> : null}
         <Text size={size} color={TEXT} bold>{'SUB SESSIONS '}</Text>
         <Text size={size} color={MUTED}>{`${s.total}`}</Text>
-        {counts.filter(([n]) => n > 0).map(([n, word, color]) => (
+        {counts.map(({ n, word, many, color }) => (
           <Box key={`subs-${word}`} flexDirection="row" flexShrink={0}>
             <Text size={size} color={MUTED}>{' · '}</Text>
-            <Text size={size} color={color} bold>{`${n} ${word}`}</Text>
+            <Text size={size} color={color} bold>{`${n} ${n > 1 && many ? many : word}`}</Text>
           </Box>
         ))}
-        {counts.every(([n]) => n === 0) ? <Text size={size} color={MUTED}>{' · all idle'}</Text> : null}
+        {counts.length === 0 ? <Text size={size} color={MUTED}>{' · all idle'}</Text> : null}
       </Box>
     ) : null
+    const sessions = tally && kids.length > 0 ? (
+      <Box key="subs" flexDirection="column">
+        <Button key="subs-fold" plain label={isListed ? 'Hide sub sessions' : 'Show sub sessions'} onPress={toggleList}>{tally}</Button>
+        {isListed ? kids.slice(0, LIST_MAX).map(row => {
+          const mark = STATES.find(x => x.state === row.state)
+          return (
+            <Button key={`sub-${row.id}`} plain label={`Open ${row.title}`} onPress={() => openSession($, row)}>
+              <Box key={`subrow-${row.id}`} flexDirection="row" paddingX={3} hover={{ backgroundColor: 'userMessageBackground' }}>
+                <Box flexShrink={1} flexGrow={1}><Text size={size} color={TEXT} wrap="truncate-end">{row.title}</Text></Box>
+                <Box flexShrink={0} marginLeft={2}><Text size={size} color={mark?.color ?? MUTED} bold={mark !== undefined}>{mark?.word ?? 'idle'}</Text></Box>
+              </Box>
+            </Button>
+          )
+        }) : null}
+        {isListed && kids.length > LIST_MAX ? (
+          <Box key="subs-more" paddingX={3}><Text size={size} color={MUTED}>{`${kids.length - LIST_MAX} more in the sidebar`}</Text></Box>
+        ) : null}
+      </Box>
+    ) : tally
 
     // Before the first reply there is no cache to show: today's band, as it was.
     if (!view) {
@@ -356,16 +417,19 @@ export const register: Register = on => {
     // Robo moves where the surface can run him, and stands still elsewhere or if he ever fails there.
     const Client = 'Client' in ui && !roboFailed ? ui.Client : null
     const mood: Mood = e.props.isWorking ? 'work' : cold ? 'sleep' : 'rest'
-    const robo = (
-      <Box key="robo" mono position="relative" flexShrink={0} marginRight={1} width={ROBO_W * PIX_W} height={ROBO_H * PIX_H}>
-        {Client ? (
-          <Client key="robo-moves" module="./robo.tsx" props={{ mood, hue, pixW: PIX_W, pixH: PIX_H }} width="100%" height="100%" />
-        ) : roboShapes(POSES[mood]).map((r, i) => (
-          <Box key={`px-${i}`} position="absolute" left={r.x * PIX_W} top={r.y * PIX_H} width={r.w * PIX_W} height={r.h * PIX_H} backgroundColor={hue} />
-        ))}
-      </Box>
-    )
-    const badge = isApp ? [robo, chip(WORD[mode])] : [chip(WORD[mode])]
+    const robo = (scene: Scene) => {
+      const shown: Scene = mood === 'sleep' && Client ? scene : 'day'
+      return (
+        <Box key="robo" mono position="relative" flexShrink={0} marginRight={shown === 'day' ? 1 : 0} width={SCENE_W[shown] * PIX_W} height={ROBO_H * PIX_H}>
+          {Client ? (
+            <Client key="robo-moves" module="./robo.tsx" props={{ mood, scene: shown, hue, zHue: MUTED, moonHue: 'warning', pixW: PIX_W, pixH: PIX_H }} width="100%" height="100%" />
+          ) : roboShapes(POSES[mood]).map((r, i) => (
+            <Box key={`px-${i}`} position="absolute" left={r.x * PIX_W} top={r.y * PIX_H} width={r.w * PIX_W} height={r.h * PIX_H} backgroundColor={hue} />
+          ))}
+        </Box>
+      )
+    }
+    const badge = isApp ? [robo('night'), chip(WORD[mode])] : [chip(WORD[mode])]
 
     const summary = cold
       ? [
@@ -465,7 +529,7 @@ export const register: Register = on => {
             {kind === 'tight' ? null : chip(WORD[mode])}
           </Box>
           <Box flexDirection="row" alignItems="center">
-            {kind === 'tight' ? null : robo}
+            {kind === 'tight' ? null : robo('moon')}
             <Text size="title" color={TEXT} bold>{view.idle}</Text>
           </Box>
           {cold

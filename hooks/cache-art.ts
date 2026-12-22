@@ -81,14 +81,14 @@ const FEET = [{ x: 0, w: 1, pair: 'outer' }, { x: 7, w: 1, pair: 'outer' }, { x:
 const EYES = [1, 6]
 export const LID = 0.9
 
-/** How far his body sinks, which feet are off the ground, and whether his eyes are shut. */
-export type Pose = { sink: number; lift: 'none' | 'outer' | 'inner'; isShut: boolean }
+/** How far his body sinks, which feet are off the ground, whether his eyes are shut, and how many Z's have risen. */
+export type Pose = { sink: number; lift: 'none' | 'outer' | 'inner'; isShut: boolean; zs: number }
 /** Walking on the spot while Claude works, at rest while the cache is warm, asleep once it is cold. */
 export type Mood = 'work' | 'rest' | 'sleep'
 
-const STAND: Pose = { sink: 0, lift: 'none', isShut: false }
+const STAND: Pose = { sink: 0, lift: 'none', isShut: false, zs: 0 }
 /** Each mood holding still: the first draw, less motion, a window in the background. */
-export const POSES: Record<Mood, Pose> = { work: STAND, rest: STAND, sleep: { ...STAND, sink: 0.5, isShut: true } }
+export const POSES: Record<Mood, Pose> = { work: STAND, rest: STAND, sleep: { ...STAND, sink: 0.5, isShut: true, zs: 2 } }
 
 /** One step of the animation, in milliseconds. */
 export const TICK = 220
@@ -98,7 +98,7 @@ const BLINK = 20
 const BREATH = 8
 
 export const poseAt = (mood: Mood, step: number): Pose => {
-  if (mood === 'sleep') return { ...POSES.sleep, sink: Math.floor(step / BREATH) % 2 === 0 ? 0.5 : 0 }
+  if (mood === 'sleep') return { ...POSES.sleep, sink: Math.floor(step / BREATH) % 2 === 0 ? 0.5 : 0, zs: Math.floor(step / (BREATH / 2)) % 4 }
   const pose = mood === 'work' ? (WALK[step % WALK.length] ?? STAND) : STAND
   return step % BLINK === BLINK - 1 ? { ...pose, isShut: true } : pose
 }
@@ -109,6 +109,20 @@ export const roboShapes = ({ sink, lift, isShut }: Pose): Shape[] => [
   ...FEET.map(({ x, w, pair }) => ({ x, w, y: HIP + sink, h: (lift === pair ? 6.4 + sink : ROBO_H) - HIP - sink })),
   // His eyes are gaps: shut, a lid leaves a slit of each.
   ...(isShut ? EYES.map(x => ({ x: x - 0.25, y: 2.75 + sink, w: 1.5, h: LID })) : []),
+]
+
+// ---------- Night, to the right of him while he sleeps ----------
+/** How wide the drawing is with him awake, with his Z's, and with the moon as well. */
+export const SCENE_W = { day: ROBO_W, night: 16, moon: 23 } as const
+export type Scene = keyof typeof SCENE_W
+
+/** His Z's, as letters: at this size one drawn in pixels reads as an I. The small one leaves his head first. */
+export const ZS = [{ text: 'z', x: 8.6, y: 1 }, { text: 'Z', x: 11.4, y: -0.8 }]
+
+/** A crescent, open to the right. */
+export const MOON: Shape[] = [
+  { x: 17, y: 0.5, w: 3, h: 1 }, { x: 16, y: 1.5, w: 3, h: 1 }, { x: 16, y: 1.5, w: 2, h: 4 },
+  { x: 16, y: 4.5, w: 3, h: 1 }, { x: 17, y: 5.5, w: 3, h: 1 }, { x: 17, y: 1, w: 1, h: 5 },
 ]
 
 /** How many of `cells` dots a share from 0 to 1 lights. */

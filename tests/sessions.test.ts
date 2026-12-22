@@ -1,0 +1,58 @@
+import { expect, mock, test } from 'claude-code/testing'
+import type { On } from 'claude-code'
+
+const NOW = Date.parse('2098-12-31T22:00:00Z')
+const PROPS = { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 12, bodyColumns: 80, scroll: { offset: 0, bodyRows: 12 }, view: {} } as const
+const link = (id: string) => `claude://claude.ai/epitaxy/${id}`
+const kid = (id: string, state: string, over = {}) => ({ sessionId: id, nestedUnder: 'me', title: `Title ${id}`, state, link: link(id), ...over })
+
+/** An app with these sessions; answers what was run and which sessions it was asked to show. */
+const app = (on: On, rows: unknown[], exitCode = 0) => {
+  const ran: string[][] = []
+  const shown: unknown[] = []
+  mock.store(on)
+  const clock = mock.clock(on, { now: NOW })
+  on('session.start', ($, e) => ({ cwd: e.cwd }))
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1000000 }, rateLimits: [{ kind: 'five_hour', percentUsed: 18 }] } }))
+  on('process.run', ($, e) => {
+    ran.push([...e.argv])
+    return { value: { exitCode, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('mcp.call', ($, e) => {
+    if (e.tool === 'open_session_in') shown.push(e.args)
+    return { value: { isError: false, content: [{ type: 'text', text: JSON.stringify(e.tool === 'get_session' ? { sessionId: 'me' } : rows) }] } }
+  })
+  return { ran, shown, clock }
+}
+
+test('a click lists the sub sessions, those that want you first, and a click on one opens it', async ($, on) => {
+  const { ran, shown, clock } = app(on, [kid('a', 'idle'), kid('b', 'working'), kid('c', 'needs_input')])
+  await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
+  await clock.advance(1)
+  const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
+  const titles = async () => (await band.findAll({ type: 'Button' })).map(b => String(b.props.key)).filter(k => /^sub-/.test(k))
+  expect(await titles()).toEqual([])
+
+  await band.press({ key: 'subs-fold' })
+  expect(await titles()).toEqual(['sub-c', 'sub-b', 'sub-a'])
+  await band.press({ key: 'sub-c' })
+  expect(ran).toEqual([['open', link('c')]])
+  expect(shown).toEqual([])
+
+  await band.press({ key: 'subs-fold' })
+  expect(await titles()).toEqual([])
+  await band.unmount()
+})
+
+test('a link that is not the app\'s own is never run, and the app is asked instead', async ($, on) => {
+  const { ran, shown, clock } = app(on, [kid('a', 'idle', { link: 'file:///Applications/Other.app' }), ...Array.from({ length: 11 }, (_, i) => kid(`x${i}`, 'idle'))])
+  await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
+  await clock.advance(1)
+  const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
+  await band.press({ key: 'subs-fold' })
+  expect((await band.find({ key: 'subs-more' }))?.text).toContain('2 more in the sidebar')
+  await band.press({ key: 'sub-a' })
+  expect(ran).toEqual([])
+  expect(shown).toEqual([{ session_id: 'a', target: 'split' }])
+  await band.unmount()
+})

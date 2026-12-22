@@ -59,5 +59,15 @@ test('Robo sleeps once the cache is cold', async ($, on) => {
   expect(lids.length).toBe(2)
   const moves = await band.find({ key: 'robo-moves' })
   expect(JSON.stringify(moves?.props)).toContain('"mood":"sleep"')
+
+  // The open card has the moon; his Z's come and go.
+  const count = async (name: string) => (await band.findAll({ type: 'Box', in: 'robo-moves' })).filter(b => String(b.props.key).startsWith(`${name}-`)).length
+  expect(await count('moon')).toBeGreaterThan(0)
+  const zs = new Set<number>()
+  for (let i = 0; i < 16; i++) {
+    await band.advance(TICK)
+    zs.add(await count('z'))
+  }
+  expect([...zs].sort()).toEqual([0, 1, 2])
   await band.unmount()
 })

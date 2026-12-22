@@ -11,11 +11,14 @@ export type CacheFacts = { lastAt: number; tokens: number; window: number; model
 /** Whether the cache card is open, remembered only for the state it was set in. */
 export type Fold = { mode: 'warm' | 'cold'; open: boolean }
 
-/** The sessions nested under this one in the desktop app, counted by state. */
-export type SubSessions = { total: number; working: number; waiting: number; unread: number; failed: number }
+/** One session nested under this one: its title, its sidebar state, and the app's link that opens it. */
+export type SubSession = { id: string; title: string; state: string; link: string }
+
+/** The sessions nested under this one in the desktop app, counted by state and listed, those that want the person first. */
+export type SubSessions = { total: number; working: number; waiting: number; unread: number; failed: number; list: SubSession[] }
 
 declare module 'claude-code' {
   interface PluginState {
-    'ribbon': { windows: Window[]; cache: CacheFacts | null; fold: Fold | null; subs: SubSessions | null }
+    'ribbon': { windows: Window[]; cache: CacheFacts | null; fold: Fold | null; subs: SubSessions | null; subsOpen: boolean }
   }
 }

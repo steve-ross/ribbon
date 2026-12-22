@@ -3,8 +3,8 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { CacheFacts, Fold, Window } from '../types'
 import {
-  HUE, INK, ROBO_SIZE, TTL_MIN, TTL_MS, WORD,
-  bandPx, cardSvg, chipSvg, costOf, familyOf, fmtIdle, kindOf, mineModel, roboSvg, usd,
+  MODELS, ROBO, ROBO_H, ROBO_W, TTL_MIN, TTL_MS, WORD,
+  coldCost, costOf, familyOf, fmtIdle, kindOf, lit, mineModel, tok, usd,
 } from './cache-art'
 import type { CacheView } from './cache-art'
 
@@ -22,7 +22,16 @@ import type { CacheView } from './cache-art'
 const TEXT = 'text'
 const MUTED = 'inactive'
 const EMPTY = 'subtle'
-const HUE_TEXT = { warm: 'error', cold: 'suggestion' } as const
+const HUE = { warm: 'error', cold: 'suggestion' } as const
+/** Text on a filled chip. */
+const INK = 'inverseText'
+
+/** Dots in the card's idle timeline and context rows, and in each model's price bar. */
+const CARD_DOTS = 20
+const COST_DOTS = 8
+/** One of Robo's pixels, in monospaced cells: a cell is about twice as tall as wide. */
+const PIX_W = 0.36
+const PIX_H = 0.18
 
 const CELLS = 10
 const LOW_AT = 15
@@ -151,9 +160,8 @@ export const register: Register = on => {
 
     const ui = $.ui.resolve(e)
     const { Box, Button, Text } = ui
-    // Svg draws on desktop, mobile and VS Code; the terminal gets the text form.
-    // Ask the surface, not the table: the terminal's table still lists Svg.
-    const Svg = e.surface !== 'terminal' && 'Svg' in ui ? ui.Svg : null
+    // The terminal keeps to one row of text: no Robo, no card, no fold button.
+    const isApp = e.surface !== 'terminal'
     const list = await read($, windows)
     const now = await $.clock.now()
     const view = viewOf(await read($, cache), now)
@@ -237,24 +245,22 @@ export const register: Register = on => {
 
     const mode = view.mode
     const cold = mode === 'cold'
-    const hue = HUE_TEXT[mode]
+    const hue = HUE[mode]
     const mine = mineModel(view)
     const stored = await read($, fold)
-    // Folding needs the card, and the card is a drawing: the terminal stays folded.
-    const open = Svg !== null && (stored && stored.mode === mode ? stored.open : cold)
+    const open = isApp && (stored && stored.mode === mode ? stored.open : cold)
     const toggle = () =>
       update($, fold, f => ({ mode, open: !(f && f.mode === mode ? f.open : mode === 'cold') }))
 
-    const badge = Svg
-      ? [
-          <Svg key="robo" source={roboSvg(mode)} alt={cold ? 'Robo, frozen' : 'Robo, bobbing'} width={ROBO_SIZE} height={ROBO_SIZE} isInteractive />,
-          <Text key="gap"> </Text>,
-          (() => {
-            const c = chipSvg(mode)
-            return <Svg key="chip" source={c.source} alt={WORD[mode]} width={c.w} height={c.h} />
-          })(),
-        ]
-      : [<Text key="chip" backgroundColor={HUE[mode]} color={INK} bold>{` ${WORD[mode]} `}</Text>]
+    const chip = (word: string) => <Text key={`chip-${word}`} backgroundColor={hue} color={INK} bold>{` ${word} `}</Text>
+    const robo = (
+      <Box key="robo" mono position="relative" flexShrink={0} marginRight={1} width={ROBO_W * PIX_W} height={ROBO_H * PIX_H}>
+        {ROBO.map((r, i) => (
+          <Box key={`px-${i}`} position="absolute" left={r.x * PIX_W} top={r.y * PIX_H} width={r.w * PIX_W} height={PIX_H} backgroundColor={hue} />
+        ))}
+      </Box>
+    )
+    const badge = isApp ? [robo, chip(WORD[mode])] : [chip(WORD[mode])]
 
     const summary = cold
       ? [
@@ -264,7 +270,7 @@ export const register: Register = on => {
         ]
       : [<Text key="left" color={hue} bold>{` ${Math.max(0, TTL_MIN - view.idleMin)}m left`}</Text>]
 
-    const button = Svg ? (
+    const button = isApp ? (
       <Box key="fold" flexShrink={0} alignItems="flex-start">
         <Button key="cache-fold" label={open ? 'Hide' : 'Show'} onPress={toggle} />
       </Box>
@@ -333,11 +339,76 @@ export const register: Register = on => {
     }
 
     let card = null
-    if (open && Svg) {
-      const c = cardSvg(view, kind, bandPx(columns))
+    if (open) {
+      const minsLeft = Math.max(0, TTL_MIN - view.idleMin)
+      const dotRow = (filled: number, cells: number, onColor: string, offColor: string) => (
+        <Box flexDirection="row">
+          <Text size="caption" color={onColor}>{'●'.repeat(filled)}</Text>
+          <Text size="caption" color={offColor}>{'●'.repeat(cells - filled)}</Text>
+        </Box>
+      )
+
+      // How long since the last reply. Cold: the warm hour, then the cold since.
+      const idle = (
+        <Box key="zone-idle" flexDirection="column" flexShrink={0}>
+          <Box flexDirection="row" alignItems="center">
+            {kind === 'tight' ? null : badge}
+            <Text color={MUTED} bold>{kind === 'tight' ? 'IDLE' : ' IDLE'}</Text>
+          </Box>
+          <Text size="title" color={TEXT} bold>{view.idle}</Text>
+          {cold
+            ? dotRow(3, CARD_DOTS, HUE.warm, HUE.cold)
+            : dotRow(lit(view.idleMin / TTL_MIN, CARD_DOTS), CARD_DOTS, HUE.warm, EMPTY)}
+          <Box flexDirection="row" justifyContent="space-between" gap={2}>
+            <Text size="footnote" color={cold ? HUE.warm : MUTED}>{cold ? 'warm 1h' : 'last reply'}</Text>
+            <Text size="footnote" color={HUE.cold}>{cold ? 'cold now' : `cold in ${minsLeft}m`}</Text>
+          </Box>
+        </Box>
+      )
+
+      // The conversation's size, as a share of the context window.
+      const share = view.window > 0 ? Math.min(1, view.tokens / view.window) : 0
+      const size = (
+        <Box key="zone-size" flexDirection="column" flexShrink={0}>
+          <Text color={MUTED} bold>{cold ? 'RE-CACHE' : 'IN CACHE'}</Text>
+          <Box flexDirection="row" alignItems="flex-end">
+            <Text size="title" color={TEXT} bold>{tok(view.tokens)}</Text>
+            <Text color={MUTED}> tokens</Text>
+          </Box>
+          {dotRow(lit(share, CARD_DOTS), CARD_DOTS, hue, EMPTY)}
+          {view.window > 0
+            ? <Text size="footnote" color={MUTED}>{`${Math.round(share * 100)}% of the ${tok(view.window)} context`}</Text>
+            : null}
+        </Box>
+      )
+
+      // What the next message costs, by model. One scale for both states (the cold
+      // write's top price), so a warm read shows as the tiny bar it is.
+      const top = Math.max(...MODELS.map(m => coldCost(m, view.tokens)))
+      const costs = (
+        <Box key="zone-cost" flexDirection="column" flexShrink={0}>
+          <Text color={MUTED} bold>{cold ? 'NEXT MESSAGE COSTS' : 'NEXT MESSAGE COSTS, CACHED'}</Text>
+          {MODELS.map(m => {
+            const isMine = m.id === view.mine
+            const price = costOf(m, mode, view.tokens)
+            return (
+              <Box key={`cost-${m.id}`} flexDirection="row" alignItems="center" gap={1}>
+                <Box width={8} flexShrink={0}><Text color={isMine ? hue : MUTED} bold={isMine}>{m.NAME}</Text></Box>
+                {dotRow(top > 0 ? Math.max(1, lit(price / top, COST_DOTS)) : 1, COST_DOTS, isMine ? hue : MUTED, EMPTY)}
+                <Text color={isMine ? TEXT : MUTED} bold={isMine} tabular>{usd(price)}</Text>
+                {isMine ? chip('YOU') : null}
+              </Box>
+            )
+          })}
+        </Box>
+      )
+
+      // The three zones wrap by themselves, so no width has to be guessed.
       card = (
-        <Box key="card" flexDirection="row">
-          <Svg source={c.source} alt={c.alt} width={c.w} height={c.h} isInteractive={kind !== 'tight'} />
+        <Box key="card" flexDirection="row" flexWrap="wrap" columnGap={5} rowGap={1} paddingX={1} paddingTop={1}>
+          {idle}
+          {size}
+          {costs}
         </Box>
       )
     }

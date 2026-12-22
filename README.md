@@ -66,8 +66,8 @@ In a Claude Code terminal session, type:
 
 After your first reply, the band also tracks the prompt cache. The cache keeps your chat cheap to continue for one hour after your last message.
 
-- **WARM** (red, the robot bobs): the cache is live. It shows the minutes left and what your next message costs.
-- **COLD** (blue, the robot is frozen): the hour has passed. Your next message re-sends the whole chat, so it costs more. It shows the price first.
+- **WARM** (red): the cache is live. It shows the minutes left and what your next message costs.
+- **COLD** (blue): the hour has passed. Your next message re-sends the whole chat, so it costs more. It shows the price first.
 
 Click **Show** to open the cache card, and **Hide** to fold it. Warm starts folded. Cold starts open, so you see the price before you send.
 
@@ -82,6 +82,7 @@ The card shows how long you've been idle, how many tokens are in the cache, and 
 
 ## Good to know
 
+- **It follows your theme.** Every colour is one of the app's theme colours. The screenshots here show the original dark look.
 - **It costs nothing to run.** It reads the app's own numbers and draws them. It never calls a model.
 - **Prices are estimates.** They come from a price table in `hooks/cache-art.ts` (`MODELS`), not from your bill. If prices change, edit that table.
 - **Subagents don't count.** Only your main chat resets the cache clock.
@@ -96,10 +97,9 @@ ribbon/
 ├── hooks/
 │   ├── hooks.json          points to the module
 │   ├── register.tsx        the band: usage, cache tracking, layout
-│   ├── cache-art.ts        the cache card and robot drawings, the price table
-│   └── font.ts             Outfit, embedded so the drawings render anywhere
+│   └── cache-art.ts        the cache's figures, the robot's shape, the price table
 ├── types/index.d.ts        the shape of what the band remembers
-├── tests/                  7 tests: layouts, warm and cold, terminal, cleared sessions
+├── tests/                  9 tests: layouts, theme colours, warm and cold, terminal, cleared sessions
 └── assets/                 banner, screenshots, hex icon
 ```
 
@@ -142,8 +142,6 @@ Click **Show** and the band opens into the cache card.
 ## License
 
 [MIT](LICENSE).
-
-The embedded font is [Outfit](https://github.com/Outfitio/Outfit-Fonts), under the SIL Open Font License 1.1.
 
 Made by Jay E from RoboLabs. Learn more at [RoboNuggets](https://robonuggets.com).
 

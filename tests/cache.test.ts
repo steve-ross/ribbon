@@ -7,6 +7,7 @@ const WINDOWS = [
 ]
 const PROPS = {
   hasSurvey: false,
+  isCollapsed: false,
   isWorking: false,
   maxRows: 12,
   bodyColumns: 80,
@@ -26,9 +27,8 @@ test('a warm cache shows Robo, the WARM chip and the minutes left, folded', asyn
   await $.classic.SessionStart({ source: 'resume', seconds_since_last_response: WARM_IDLE, context_tokens: 770000, model: 'claude-opus-5-5' })
 
   const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  // Drawings keep no key in the kit, so they are found by what they say.
-  const alts = (await band.findAll({ type: 'Svg' })).map(s => s.props.alt)
-  expect(alts).toEqual(['Robo, bobbing', 'WARM'])
+  expect(await band.find({ key: 'robo' })).toBeDefined()
+  expect(await band.find({ text: ' WARM ' })).toBeDefined()
   expect(await band.find({ text: ' 42m left' })).toBeDefined()
   expect(await band.find({ key: 'card' })).toBeUndefined()
   expect((await band.find({ key: 'cache-fold' }))?.props.label).toBe('Show')
@@ -51,9 +51,9 @@ test('a cold cache opens the card with the re-cache price, and Hide folds it to 
   const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
   const card = await band.find({ key: 'card' })
   expect(card).toBeDefined()
-  expect(JSON.stringify(card)).toContain('Cache cold. Idle 3d 9h. Next message re-caches 770k tokens.')
-  // The page's width: 80 columns is a 1020 px band.
-  expect(JSON.stringify(card)).toContain('width=\\"1020\\"')
+  for (const text of ['3d 9h', 'warm 1h', 'cold now', 'RE-CACHE', '770k', '77% of the 1M context', 'NEXT MESSAGE COSTS', ' YOU ', '$15.40', '$6.16', '$3.08', '$0.77'])
+    expect(JSON.stringify(card)).toContain(text)
+  expect(card?.props.flexWrap).toBe('wrap')
 
   await band.press({ key: 'cache-fold' })
   expect(await band.find({ key: 'card' })).toBeUndefined()
@@ -81,8 +81,8 @@ test('squeezed, the folded cache stacks as a third block, then takes its own row
   const narrow = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: { ...PROPS, bodyColumns: 33 } })
   expect(await narrow.find({ key: 'cache' })).toBeDefined()
   await narrow.press({ key: 'cache-fold' })
-  // Narrow's card is the compact one: 38 columns is a 456 px band.
-  expect(JSON.stringify(await narrow.find({ key: 'card' }))).toContain('width=\\"456\\"')
+  // The cache row above already shows the chip, so the narrow card leaves it out.
+  expect(JSON.stringify(await narrow.find({ key: 'card' }))).not.toContain(' WARM ')
   await narrow.unmount()
 })
 
@@ -104,22 +104,28 @@ test('the terminal draws the cache as text, with no drawings and no fold button'
   await band.unmount()
 })
 
-test('the band paints no background, and its drawings follow the colour scheme', async ($, on) => {
+test('every colour is a theme key, folded or open, warm or cold', async ($, on) => {
   mock.store(on)
   mock.clock(on, { now: NOW })
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1000000 }, rateLimits: WINDOWS } }))
   on('classic.SessionStart', () => ({}))
   await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
-  await $.classic.SessionStart({ source: 'resume', seconds_since_last_response: COLD_IDLE, context_tokens: 770000, model: 'claude-opus-5-5' })
 
-  const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  const boxes = await band.findAll({ type: 'Box' })
-  expect(boxes.some(b => b.props.backgroundColor)).toBe(false)
-  const card = JSON.stringify(await band.find({ key: 'card' }))
-  expect(card).toContain('prefers-color-scheme:dark')
-  expect(card).not.toContain('#24221c')
-  await band.unmount()
+  const KEYS = ['text', 'inverseText', 'inactive', 'subtle', 'suggestion', 'error', 'warning', 'claude']
+  for (const seconds_since_last_response of [WARM_IDLE, COLD_IDLE]) {
+    await $.classic.SessionStart({ source: 'resume', seconds_since_last_response, context_tokens: 770000, model: 'claude-opus-5-5' })
+    const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
+    for (let i = 0; i < 2; i++) {
+      const drawn = [...(await band.findAll({ type: 'Box' })), ...(await band.findAll({ type: 'Text' }))]
+      const colours = drawn.flatMap(d => [d.props.color, d.props.backgroundColor]).filter(c => c !== undefined)
+      expect(colours.length).toBeGreaterThan(0)
+      expect(colours.filter(c => !KEYS.includes(String(c)))).toEqual([])
+      expect(await band.findAll({ type: 'Svg' })).toEqual([])
+      await band.press({ key: 'cache-fold' })
+    }
+    await band.unmount()
+  }
 })
 
 test('a cleared session drops the cache until the next reply', async ($, on) => {
@@ -133,7 +139,7 @@ test('a cleared session drops the cache until the next reply', async ($, on) => 
   await $.classic.SessionStart({ source: 'clear' })
 
   const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(await band.findAll({ type: 'Svg' })).toEqual([])
+  expect(await band.find({ key: 'robo' })).toBeUndefined()
   expect(await band.find({ text: ' 99% left' })).toBeDefined()
   await band.unmount()
 })

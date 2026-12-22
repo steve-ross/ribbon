@@ -10,6 +10,7 @@ A free mod for Claude Code. It adds a slim band above your prompt that shows:
 
 - **How much usage you have left** in your 7-day and 5-hour windows, and when each one resets.
 - **Whether your prompt cache is warm or cold**, and what your next message will cost.
+- **How your sub sessions are doing**, when this is a [main session](#main-sessions) that others sit under.
 
 It installs once and is there in every session after that. No commands to learn.
 
@@ -79,11 +80,29 @@ The card shows how long you've been idle, how many tokens are in the cache, and 
 
 In the desktop app he walks on the spot while Claude works, blinks now and then while the cache is warm, and sleeps in his nightcap once it is cold. He holds still while the window is in the background, and if you've asked for reduced motion.
 
-### Sub sessions
+### Main sessions
 
-In the desktop app, a session with others nested under it in the sidebar gets one more row: how many there are, and how many are working, need you, failed or are unread. It counts after each reply and once a minute, looking at the 60 most recent sessions and any linked ones. Other sessions don't show the row.
+If you run one main session that hands work to others, its band keeps track of them. This is for the desktop app.
 
-Click the label to list them by title (its arrow turns down), the ones that want you first, and click one to open it. The dots follow the app's sidebar, in your theme's colours: pulsing yellow at work, steady blue for one that needs you or that you haven't read, red for failed, gray for idle.
+<p align="center">
+  <img src="assets/main-session.png" alt="A main session's band with SUB SESSIONS open: six sessions listed, one needs you, one unread, two working, two idle" width="100%">
+</p>
+
+- **Nothing to set up.** A session becomes a main session when others sit under it in the sidebar, such as ones Claude started from it. Sessions with none under them don't show the row.
+- **SUB SESSIONS** shows how many there are, and how many need you, failed, are working or are unread.
+- **Click the label** to list them by title. Its arrow turns down, and the ones that want you come first. It lists up to 10, and says how many more are in the sidebar.
+- **Click a title** to open that session.
+
+The dots work like the app's sidebar, in your theme's colours:
+
+| Dot | Meaning |
+|---|---|
+| Yellow, blinking | working |
+| Blue | needs you, or has a reply you haven't read |
+| Red | failed |
+| Gray | idle |
+
+**How it works.** After each reply and once a minute, the band asks the desktop app for your sessions and keeps the ones under this one. It looks at the 60 most recent sessions plus any linked ones, and skips archived ones. It uses only their titles, states and links, never what was said in them, and no model is called.
 
 ### Fits any width
 
@@ -94,7 +113,7 @@ Click the label to list them by title (its arrow turns down), the ones that want
 
 ## Good to know
 
-- **It follows your theme.** Every colour is one of the app's theme colours, except the USAGE, SUB SESSIONS and YOU labels, which keep their own. The pictures here are drawn from the band's own layout in the [iterm-look](https://github.com/steve-ross/iterm-look) theme, with made-up sessions.
+- **It follows your theme.** Every colour is one of the app's theme colours, except the USAGE, SUB SESSIONS and YOU labels, which keep their own. The pictures here are drawn from the band's own layout in the [snazzy-look](https://github.com/steve-ross/snazzy-look) theme, with made-up sessions.
 - **It costs nothing to run.** It reads the app's own numbers and draws them. It never calls a model.
 - **Prices are estimates.** They come from a price table in `hooks/cache-art.ts` (`MODELS`), not from your bill. If prices change, edit that table.
 - **Subagents don't count.** Only your main chat resets the cache clock.
@@ -111,7 +130,7 @@ ribbon/
 │   ├── register.tsx        the band: usage, cache tracking, layout
 │   ├── robo.tsx            the robot, moving
 │   ├── shapes.ts           the rounded and arrow ends of a label
-│   ├── dot.tsx             the pulsing dot of a session at work
+│   ├── dot.tsx             the blinking dot of a session at work
 │   └── cache-art.ts        the cache's figures, the robot's shape and poses, the price table
 ├── types/index.d.ts        the shape of what the band remembers
 ├── tests/                  18 tests: layouts, theme colours, sub sessions, warm and cold, terminal, cleared sessions

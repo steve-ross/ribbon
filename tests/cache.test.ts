@@ -118,7 +118,7 @@ test('every colour is a theme key, folded or open, warm or cold', async ($, on) 
     const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
     for (let i = 0; i < 2; i++) {
       const drawn = [...(await band.findAll({ type: 'Box' })), ...(await band.findAll({ type: 'Text' }))]
-      const colours = drawn.flatMap(d => [d.props.color, d.props.backgroundColor]).filter(c => c !== undefined)
+      const colours = drawn.flatMap(d => [d.props.color, d.props.backgroundColor, d.props.borderColor]).filter(c => c !== undefined)
       expect(colours.length).toBeGreaterThan(0)
       expect(colours.filter(c => !KEYS.includes(String(c)))).toEqual([])
       expect(await band.findAll({ type: 'Svg' })).toEqual([])
@@ -158,5 +158,23 @@ test('on one row the cache and its button wrap together, so neither runs past th
   const tail = JSON.stringify(await band.find({ key: 'tail' }))
   expect(tail).toContain(' 42m left')
   expect(tail).toContain('cache-fold')
+  await band.unmount()
+})
+
+test('a session with others nested under it counts them by state', async ($, on) => {
+  mock.store(on)
+  const clock = mock.clock(on, { now: NOW })
+  on('session.start', ($, e) => ({ cwd: e.cwd }))
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1000000 }, rateLimits: WINDOWS } }))
+  const row = (state: string, over: Record<string, unknown> = {}) => ({ sessionId: 'x', isArchived: false, nestedUnder: 'me', state, ...over })
+  const rows = [row('working'), row('working'), row('needs_input'), row('idle'), row('idle', { nestedUnder: undefined, startedBy: 'me' }), row('working', { nestedUnder: 'other' }), row('unread', { isArchived: true })]
+  on('mcp.call', ($, e) => ({ value: { isError: false, content: [{ type: 'text', text: JSON.stringify(e.tool === 'get_session' ? { sessionId: 'me' } : rows) }] } }))
+  await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
+  await clock.advance(1)
+
+  const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
+  const text = JSON.stringify(await band.find({ key: 'sessions' }))
+  expect(text).toContain('SUB SESSIONS 5 · 2 working · 1 needs you')
+  expect(text).not.toContain('unread')
   await band.unmount()
 })

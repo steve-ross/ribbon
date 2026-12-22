@@ -11,8 +11,11 @@ export type CacheFacts = { lastAt: number; tokens: number; window: number; model
 /** Whether the cache card is open, remembered only for the state it was set in. */
 export type Fold = { mode: 'warm' | 'cold'; open: boolean }
 
+/** The sessions nested under this one in the desktop app, counted by state. */
+export type SubSessions = { total: number; working: number; waiting: number; unread: number; failed: number }
+
 declare module 'claude-code' {
   interface PluginState {
-    'ribbon': { windows: Window[]; cache: CacheFacts | null; fold: Fold | null }
+    'ribbon': { windows: Window[]; cache: CacheFacts | null; fold: Fold | null; subs: SubSessions | null }
   }
 }

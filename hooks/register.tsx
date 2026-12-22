@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { CacheFacts, Fold, Window } from '../types'
+import type { CacheFacts, Fold, SubSessions, Window } from '../types'
 import {
   MODELS, ROBO, ROBO_H, ROBO_W, TTL_MIN, TTL_MS, WORD,
   coldCost, costOf, familyOf, fmtIdle, kindOf, lit, mineModel, tok, usd,
@@ -42,6 +42,40 @@ const TICK_MS = 30_000
 const windows = atom({ plugin: 'ribbon', key: 'windows' } as const, [] as Window[])
 const cache = atom({ plugin: 'ribbon', key: 'cache' } as const, null as CacheFacts | null)
 const fold = atom({ plugin: 'ribbon', key: 'fold' } as const, null as Fold | null)
+
+const subs = atom({ plugin: 'ribbon', key: 'subs' } as const, null as SubSessions | null)
+
+/** How often a session that has sub sessions counts them again. */
+const SUBS_MS = 60_000
+const APP_SESSIONS = 'ccd_session_mgmt'
+
+const callApp = async ($: EngineInterface, tool: string, args: Record<string, unknown>): Promise<unknown> => {
+  const r = await $.mcp.call(APP_SESSIONS, tool, args)
+  if (r.isError) return null
+  for (const block of r.content) if (block.type === 'text' && typeof block.text === 'string') return JSON.parse(block.text)
+  return null
+}
+
+/**
+ * Counts the sessions nested under this one in the desktop app's sidebar, by
+ * state. Only the app has that list: anywhere else the call fails and the band
+ * shows no counts.
+ */
+const countSubs = async ($: EngineInterface): Promise<void> => {
+  let found: SubSessions | null = null
+  try {
+    const self = (await callApp($, 'get_session', { session_id: 'self' })) as { sessionId?: string } | null
+    const rows = self?.sessionId ? await callApp($, 'list_sessions', { limit: 500 }) : null
+    if (self?.sessionId && Array.isArray(rows)) {
+      const mine = rows.filter(r => (r.nestedUnder ?? r.startedBy) === self.sessionId && !r.isArchived)
+      const count = (state: string) => mine.filter(r => r.state === state).length
+      found = { total: mine.length, working: count('working'), waiting: count('needs_input'), unread: count('unread'), failed: count('failed') }
+    }
+  } catch {
+    found = null
+  }
+  await update($, subs, () => found)
+}
 
 const NAMES: Record<string, string> = { seven_day: '7D', five_hour: '5H', spend_limit: 'SPEND' }
 const ORDER: Record<string, number> = { seven_day: 0, five_hour: 1 }
@@ -104,6 +138,11 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await pull($)
     $.clock.every(TICK_MS, () => $.ui.invalidate('ui.render'))
+    // Counting waits for nothing and holds nothing up; only a session that has sub sessions keeps counting.
+    $.clock.after(0, () => countSubs($))
+    $.clock.every(SUBS_MS, async () => {
+      if (((await read($, subs))?.total ?? 0) > 0) await countSubs($)
+    })
     return next(e)
   })
 
@@ -152,6 +191,7 @@ export const register: Register = on => {
     // turn.step stamps the exact request time; when no step of this turn did, the turn's end is the floor.
     const lastAt = !c || now - c.lastAt > e.durationMs ? now : c.lastAt
     await measure($, lastAt, e.usage?.model ?? null)
+    $.clock.after(0, () => countSubs($))
     return r
   })
 
@@ -162,6 +202,8 @@ export const register: Register = on => {
     const { Box, Button, Text } = ui
     // The terminal keeps to one row of text: no Robo, no card, no fold button.
     const isApp = e.surface !== 'terminal'
+    // The app's chat column is narrow whatever the screen, so the row is set in its small type.
+    const size = isApp ? 'caption' : undefined
     const list = await read($, windows)
     const now = await $.clock.now()
     const view = viewOf(await read($, cache), now)
@@ -195,13 +237,13 @@ export const register: Register = on => {
     const wide = (w: Window, i: number) => {
       const p = parts(w)
       return (
-        <Box key={`w-${i}`} flexDirection="row" flexShrink={0} marginRight={3}>
-          <Text color={MUTED} bold>{p.name} </Text>
-          <Text color={p.col}>{p.d.on}</Text>
-          <Text color={EMPTY}>{p.d.off}</Text>
-          <Text color={p.col} bold> {p.left}% left</Text>
-          {p.left < LOW_AT ? <Text color={TEXT} bold> LOW</Text> : null}
-          {p.reset ? <Text color={MUTED}> · {p.reset}</Text> : null}
+        <Box key={`w-${i}`} flexDirection="row" flexShrink={0} marginRight={2}>
+          <Text size={size} color={MUTED} bold>{p.name} </Text>
+          <Text size={size} color={p.col}>{p.d.on}</Text>
+          <Text size={size} color={EMPTY}>{p.d.off}</Text>
+          <Text size={size} color={p.col} bold> {p.left}% left</Text>
+          {p.left < LOW_AT ? <Text size={size} color={TEXT} bold> LOW</Text> : null}
+          {p.reset ? <Text size={size} color={MUTED}> · {p.reset}</Text> : null}
         </Box>
       )
     }
@@ -226,19 +268,41 @@ export const register: Register = on => {
 
     const label = (
       <Box key="label" flexShrink={0} marginRight={isWide ? 2 : 3}>
-        <Text color={TEXT} bold>USAGE</Text>
+        <Text size={isWide ? size : undefined} color={TEXT} bold>USAGE</Text>
       </Box>
     )
     const usage = list.length > 0
       ? list.map(isWide ? wide : stacked)
       : [<Box key="wait" flexShrink={0} marginRight={3}><Text color={MUTED}>waiting for the first reply</Text></Box>]
 
+    // A session that others are nested under says how they are doing, on a row of its own.
+    const s = await read($, subs)
+    const counts: Array<[number, string, string]> = s
+      ? [[s.working, 'working', 'claude'], [s.waiting, s.waiting === 1 ? 'needs you' : 'need you', 'warning'], [s.failed, 'failed', 'error'], [s.unread, 'unread', 'suggestion']]
+      : []
+    const sessions = s && s.total > 0 ? (
+      <Box key="sessions" flexDirection="row" flexWrap="wrap" paddingX={1}>
+        <Text size={size} color={TEXT} bold>{'SUB SESSIONS '}</Text>
+        <Text size={size} color={MUTED}>{`${s.total}`}</Text>
+        {counts.filter(([n]) => n > 0).map(([n, word, color]) => (
+          <Box key={`subs-${word}`} flexDirection="row" flexShrink={0}>
+            <Text size={size} color={MUTED}>{' · '}</Text>
+            <Text size={size} color={color} bold>{`${n} ${word}`}</Text>
+          </Box>
+        ))}
+        {counts.every(([n]) => n === 0) ? <Text size={size} color={MUTED}>{' · all idle'}</Text> : null}
+      </Box>
+    ) : null
+
     // Before the first reply there is no cache to show: today's band, as it was.
     if (!view) {
       return (
-        <Box flexDirection="row" paddingX={1}>
-          {label}
-          {usage}
+        <Box flexDirection="column">
+          <Box flexDirection="row" flexWrap="wrap" paddingX={1}>
+            {label}
+            {usage}
+          </Box>
+          {sessions}
         </Box>
       )
     }
@@ -252,7 +316,12 @@ export const register: Register = on => {
     const toggle = () =>
       update($, fold, f => ({ mode, open: !(f && f.mode === mode ? f.open : mode === 'cold') }))
 
-    const chip = (word: string) => <Text key={`chip-${word}`} backgroundColor={hue} color={INK} bold>{` ${word} `}</Text>
+    // The app rounds a bordered box; on the terminal a border would cost two rows, so the chip is text.
+    const chip = (word: string) => isApp ? (
+      <Box key={`chip-${word}`} flexShrink={0} borderStyle="round" borderColor={hue} backgroundColor={hue}>
+        <Text size={size} color={INK} bold>{` ${word} `}</Text>
+      </Box>
+    ) : <Text key={`chip-${word}`} backgroundColor={hue} color={INK} bold>{` ${word} `}</Text>
     const robo = (
       <Box key="robo" mono position="relative" flexShrink={0} marginRight={1} width={ROBO_W * PIX_W} height={ROBO_H * PIX_H}>
         {ROBO.map((r, i) => (
@@ -264,11 +333,11 @@ export const register: Register = on => {
 
     const summary = cold
       ? [
-          <Text key="idle" color={hue} bold>{` ${view.idle}`}</Text>,
-          mine ? <Text key="dot" color={MUTED}> · </Text> : null,
-          mine ? <Text key="cost" color={TEXT} bold>{usd(costOf(mine, mode, view.tokens))}</Text> : null,
+          <Text size={size} key="idle" color={hue} bold>{` ${view.idle}`}</Text>,
+          mine ? <Text size={size} key="dot" color={MUTED}> · </Text> : null,
+          mine ? <Text size={size} key="cost" color={TEXT} bold>{usd(costOf(mine, mode, view.tokens))}</Text> : null,
         ]
-      : [<Text key="left" color={hue} bold>{` ${Math.max(0, TTL_MIN - view.idleMin)}m left`}</Text>]
+      : [<Text size={size} key="left" color={hue} bold>{` ${Math.max(0, TTL_MIN - view.idleMin)}m left`}</Text>]
 
     const button = isApp ? (
       <Box key="fold" flexShrink={0} alignItems="flex-start">
@@ -288,7 +357,7 @@ export const register: Register = on => {
           {usage}
           <Box key="tail" flexDirection="row" flexGrow={1} flexShrink={0} alignItems="center">
             {open ? null : (
-              <Box key="inline" flexDirection="row" flexShrink={0} marginRight={2} alignItems="center">
+              <Box key="inline" flexDirection="row" flexShrink={0} marginRight={1} alignItems="center">
                 {badge}
                 {summary}
               </Box>
@@ -368,7 +437,7 @@ export const register: Register = on => {
 
       // The conversation's size, as a share of the context window.
       const share = view.window > 0 ? Math.min(1, view.tokens / view.window) : 0
-      const size = (
+      const context = (
         <Box key="zone-size" flexDirection="column" flexShrink={0}>
           <Text color={MUTED} bold>{cold ? 'RE-CACHE' : 'IN CACHE'}</Text>
           <Box flexDirection="row" alignItems="flex-end">
@@ -407,7 +476,7 @@ export const register: Register = on => {
       card = (
         <Box key="card" flexDirection="row" flexWrap="wrap" columnGap={5} rowGap={1} paddingX={1} paddingTop={1}>
           {idle}
-          {size}
+          {context}
           {costs}
         </Box>
       )
@@ -416,6 +485,7 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column">
         {rows}
+        {sessions}
         {card}
       </Box>
     )

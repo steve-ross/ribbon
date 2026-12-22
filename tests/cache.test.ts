@@ -51,7 +51,7 @@ test('a cold cache opens the card with the re-cache price, and Hide folds it to 
   const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
   const card = await band.find({ key: 'card' })
   expect(card).toBeDefined()
-  for (const text of ['3d 9h', 'warm 1h', 'cold now', 'RE-CACHE', '770k', '77% of 1M tokens', 'NEXT MESSAGE COSTS', ' YOU ', '$15.40', '$6.16', '$3.08', '$0.77'])
+  for (const text of ['3d 9h', 'warm 1h', 'cold now', 'RE-CACHE', '770k', '77% of 1M tokens', 'NEXT MESSAGE COSTS', 'YOU', '$15.40', '$6.16', '$3.08', '$0.77'])
     expect(JSON.stringify(card)).toContain(text)
   expect(card?.props.flexWrap).toBe('wrap')
 

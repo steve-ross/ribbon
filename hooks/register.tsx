@@ -7,6 +7,7 @@ import {
   coldCost, costOf, familyOf, fmtIdle, kindOf, lit, mineModel, roboParts, roomOf, tok, usd,
 } from './cache-art'
 import type { CacheView, Mood } from './cache-art'
+import { ARROW, DOT, DOT_H, DOWN, DOWN_H, ROUND } from './shapes'
 
 // A band above the prompt on the app's own surface, in the person's theme, with
 // dot-matrix bars. Shows how much of each usage window is LEFT, 7-day first, then
@@ -283,9 +284,17 @@ export const register: Register = on => {
     const isApp = e.surface !== 'terminal'
     // The app's chat column is narrow whatever the screen, so the row is set in its small type.
     const size = isApp ? 'caption' : undefined
-    const pill = (word: string, fill: string) => (
-      <Box key={`pill-${word}`} flexShrink={0} borderStyle="round" borderColor={fill} backgroundColor={fill} paddingX={0} paddingY={0}>
-        <Text size={size} color={PILL.ink} bold>{` ${word} `}</Text>
+    // A label shaped as a segment of the prompt: each end rounded or an arrow, pointing out.
+    const end = (side: 'left' | 'right', widths: number[], fill: string) => (
+      <Box key={side} flexDirection="column" flexShrink={0} alignItems={side === 'left' ? 'flex-end' : 'flex-start'}>
+        {widths.map((w, i) => <Box key={`${side}-${i}`} flexGrow={1} width={w} backgroundColor={fill} />)}
+      </Box>
+    )
+    const segment = (word: string, fill: string, left: number[], right: number[]) => (
+      <Box key={`segment-${word}`} flexDirection="row" flexShrink={0} height={1} alignItems="stretch">
+        {end('left', left, fill)}
+        <Box flexShrink={0} alignItems="center" backgroundColor={fill}><Text size={size} color={PILL.ink} bold>{word}</Text></Box>
+        {end('right', right, fill)}
       </Box>
     )
     const list = await read($, windows)
@@ -351,8 +360,8 @@ export const register: Register = on => {
     }
 
     const label = (
-      <Box key="label" flexShrink={0} marginRight={isWide ? 1 : 3}>
-        {isApp ? pill('USAGE', PILL.usage) : <Text color={TEXT} bold>USAGE</Text>}
+      <Box key="label" flexShrink={0} marginRight={isWide ? 0.5 : 3}>
+        {isApp ? segment('USAGE', PILL.usage, ROUND, ARROW) : <Text color={TEXT} bold>USAGE</Text>}
       </Box>
     )
     const usage = list.length > 0
@@ -373,10 +382,14 @@ export const register: Register = on => {
     const dot = (key: string, state: string) => {
       const color = STATES.find(x => x.state === state)?.color ?? MUTED
       return (
-        <Box key={`dot-${key}`} flexShrink={0} width={2}>
-          {state === 'working' && Client
-            ? <Client key={`pulse-${key}`} module="./dot.tsx" props={{ color, faint: FAINT }} />
-            : <Text size={size} color={color}>●</Text>}
+        <Box key={`dot-${key}`} flexShrink={0} width={2} height={1} alignItems="center">
+          {!isApp ? <Text color={color}>●</Text> : state === 'working' && Client
+            ? <Client key={`pulse-${key}`} module="./dot.tsx" props={{ color, faint: FAINT }} width="100%" height="100%" />
+            : (
+              <Box flexDirection="column" alignItems="center" width={1}>
+                {DOT.map((w, i) => <Box key={`${i}`} width={w} height={DOT_H} backgroundColor={color} />)}
+              </Box>
+            )}
         </Box>
       )
     }
@@ -386,18 +399,22 @@ export const register: Register = on => {
       : child
     const verb = isListed ? 'Hide' : 'Show'
     const tally = s && s.total > 0 ? (
-      <Box key="sessions" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={2} paddingX={1}>
+      <Box key="sessions" flexDirection="row" flexWrap="wrap" alignItems="flex-start" columnGap={2} paddingX={1}>
         {press('subs-fold', `${verb} sub sessions`, (
-          <Box flexDirection="row" flexShrink={0} alignItems="center">
-            {kids.length > 0 ? <Text size={size} color={MUTED}>{isListed ? '▾ ' : '▸ '}</Text> : null}
-            {isApp ? pill('SUB SESSIONS', PILL.sessions) : <Text color={TEXT} bold>SUB SESSIONS</Text>}
-            <Text size={size} color={MUTED}>{` ${s.total}${counts.length === 0 ? ' · all idle' : ''}`}</Text>
+          <Box flexDirection="row" flexShrink={0} alignItems="flex-start">
+            {isApp ? (
+              <Box key="subs-label" flexDirection="column" flexShrink={0} alignItems="center">
+                {segment('SUB SESSIONS', PILL.sessions, ROUND, isListed ? ROUND : ARROW)}
+                {isListed ? DOWN.map((w, i) => <Box key={`down-${i}`} width={w} height={DOWN_H} backgroundColor={PILL.sessions} />) : null}
+              </Box>
+            ) : <Text color={TEXT} bold>SUB SESSIONS</Text>}
+            <Box height={1} alignItems="center"><Text size={size} color={MUTED}>{` ${s.total}${counts.length === 0 ? ' · all idle' : ''}`}</Text></Box>
           </Box>
         ))}
         {counts.map(({ n, state, word, many, color }) => {
           const text = `${n} ${n > 1 && many ? many : word}`
           return (
-            <Box key={`subs-${state}`} flexDirection="row" alignItems="center" flexShrink={0}>
+            <Box key={`subs-${state}`} flexDirection="row" height={1} alignItems="center" flexShrink={0}>
               {dot(`count-${state}`, state)}
               {press(`subs-fold-${state}`, `${verb} sub sessions, ${text}`, <Box><Text size={size} color={color} bold>{text}</Text></Box>)}
             </Box>
@@ -610,7 +627,7 @@ export const register: Register = on => {
                 <Box width={7} flexShrink={0}><Text size="caption" color={isMine ? hue : MUTED} bold={isMine}>{m.NAME}</Text></Box>
                 {dotRow(top > 0 ? Math.max(1, lit(price / top, COST_DOTS)) : 1, COST_DOTS, isMine ? hue : MUTED, FAINT)}
                 <Text size="caption" color={isMine ? TEXT : MUTED} bold={isMine} tabular>{usd(price)}</Text>
-                {isMine ? pill('YOU', PILL.you) : null}
+                {isMine ? segment('YOU', PILL.you, ARROW, ROUND) : null}
               </Box>
             )
           })}

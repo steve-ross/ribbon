@@ -81,7 +81,7 @@ In the desktop app he walks on the spot while Claude works, blinks now and then 
 
 In the desktop app, a session with others nested under it in the sidebar gets one more row: how many there are, and how many are working, need you, failed or are unread. It counts after each reply and once a minute, looking at the 60 most recent sessions and any linked ones. Other sessions don't show the row.
 
-Click the row to list them by title, the ones that want you first, and click one to open it. The dots follow the app's sidebar, in your theme's colours: pulsing yellow at work, steady blue for one that needs you or that you haven't read, red for failed, gray for idle.
+Click the label to list them by title (its arrow turns down), the ones that want you first, and click one to open it. The dots follow the app's sidebar, in your theme's colours: pulsing yellow at work, steady blue for one that needs you or that you haven't read, red for failed, gray for idle.
 
 ### Fits any width
 
@@ -108,6 +108,7 @@ ribbon/
 │   ├── hooks.json          points to the module
 │   ├── register.tsx        the band: usage, cache tracking, layout
 │   ├── robo.tsx            the robot, moving
+│   ├── shapes.ts           the rounded and arrow ends of a label
 │   ├── dot.tsx             the pulsing dot of a session at work
 │   └── cache-art.ts        the cache's figures, the robot's shape and poses, the price table
 ├── types/index.d.ts        the shape of what the band remembers

@@ -33,8 +33,11 @@ test('a click lists the sub sessions, those that want you first, and a click on 
   const titles = async () => (await band.findAll({ type: 'Button' })).map(b => String(b.props.key)).filter(k => /^sub-/.test(k))
   expect(await titles()).toEqual([])
 
+  expect(await band.find({ key: 'down-0' })).toBeUndefined()
+
   await band.press({ key: 'subs-fold' })
   expect(await titles()).toEqual(['sub-c', 'sub-b', 'sub-a'])
+  expect(await band.find({ key: 'down-0' })).toBeDefined()
   await band.press({ key: 'sub-c' })
   expect(ran).toEqual([['open', link('c')]])
   expect(shown).toEqual([])
@@ -65,21 +68,21 @@ test('a working session pulses, one that wants you holds a steady blue, an idle 
   await band.press({ key: 'subs-fold' })
 
   const steady = async (id: string) => JSON.stringify(await band.find({ key: `dot-${id}` }))
-  expect(await steady('n')).toContain('"color":"suggestion"')
-  expect(await steady('u')).toContain('"color":"suggestion"')
-  expect(await steady('i')).toContain('"color":"inactive"')
+  expect(await steady('n')).toContain('"backgroundColor":"suggestion"')
+  expect(await steady('u')).toContain('"backgroundColor":"suggestion"')
+  expect(await steady('i')).toContain('"backgroundColor":"inactive"')
   for (const id of ['n', 'u', 'i']) expect(await steady(id)).not.toContain('Client')
 
-  const pulse = async () => JSON.stringify((await band.findAll({ type: 'Text', in: 'pulse-w' })).map(t => [t.props.color, t.props.dimColor]))
+  const pulse = async () => JSON.stringify((await band.find({ key: '0', in: 'pulse-w' }))?.props.backgroundColor)
   const looks: string[] = []
   for (let i = 0; i < 4; i++) {
     await band.advance(300)
     looks.push(await pulse())
   }
-  expect(looks).toEqual(['[["warning",true]]', '[["promptBorder",false]]', '[["warning",true]]', '[["warning",false]]'])
+  expect(looks).toEqual(['"warning"', '"promptBorder"', '"promptBorder"', '"warning"'])
 
   await band.advance(300)
   await band.setMotionReduced(true)
-  expect(await pulse()).toBe('[["warning",false]]')
+  expect(await pulse()).toBe('"warning"')
   await band.unmount()
 })

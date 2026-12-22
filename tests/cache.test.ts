@@ -57,7 +57,8 @@ test('a cold cache opens the card with the re-cache price, and Hide folds it to 
 
   await band.press({ key: 'cache-fold' })
   expect(await band.find({ key: 'card' })).toBeUndefined()
-  expect(await band.find({ text: ' 3d 9h' })).toBeDefined()
+  // One row has room for the price alone; the idle time is on the card.
+  expect(await band.find({ text: '3d 9h' })).toBeUndefined()
   // Opus 5.5: 770k tokens at the 1-hour write price, 2 x $4 per million.
   expect(await band.find({ text: '$6.16' })).toBeDefined()
   await band.unmount()
@@ -104,7 +105,7 @@ test('the terminal draws the cache as text, with no drawings and no fold button'
   await band.unmount()
 })
 
-test('every colour is a theme key, folded or open, warm or cold', async ($, on) => {
+test('every colour is a theme key or a label\'s own, folded or open, warm or cold', async ($, on) => {
   mock.store(on)
   mock.clock(on, { now: NOW })
   on('session.start', ($, e) => ({ cwd: e.cwd }))
@@ -112,7 +113,7 @@ test('every colour is a theme key, folded or open, warm or cold', async ($, on) 
   on('classic.SessionStart', () => ({}))
   await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
 
-  const KEYS = ['text', 'inverseText', 'inactive', 'subtle', 'suggestion', 'promptBorder', 'error', 'warning', 'claude']
+  const KEYS = ['text', 'inverseText', 'inactive', 'subtle', 'suggestion', 'promptBorder', 'error', 'warning', 'autoAccept', '#565f89', '#006c86', '#5a3e8e', '#fbf1c7']
   for (const seconds_since_last_response of [WARM_IDLE, COLD_IDLE]) {
     await $.classic.SessionStart({ source: 'resume', seconds_since_last_response, context_tokens: 770000, model: 'claude-opus-5-5' })
     const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
@@ -174,8 +175,10 @@ test('a session with others nested under it counts them by state', async ($, on)
   await clock.advance(1)
 
   const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  const text = JSON.stringify(await band.find({ key: 'sessions' }))
-  expect(text).toContain('SUB SESSIONS 5 · 1 needs you · 2 working')
+  const text = ((await band.find({ key: 'sessions' }))?.text ?? '').replace(/\s+/g, ' ')
+  expect(text).toContain('SUB SESSIONS 5')
+  expect(text.indexOf('1 needs you')).toBeGreaterThan(0)
+  expect(text.indexOf('2 working')).toBeGreaterThan(text.indexOf('1 needs you'))
   expect(text).not.toContain('unread')
   await band.unmount()
 })
@@ -202,7 +205,9 @@ test('the count asks for short lists, merges them, and reads "none found" as non
   await clock.advance(1)
 
   const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  expect(JSON.stringify(await band.find({ key: 'sessions' }))).toContain('SUB SESSIONS 3 · 1 working')
+  const text = ((await band.find({ key: 'sessions' }))?.text ?? '').replace(/\s+/g, ' ')
+  expect(text).toContain('SUB SESSIONS 3')
+  expect(text).toContain('1 working')
   await band.unmount()
 })
 
@@ -223,6 +228,6 @@ test('a count that fails at first is tried again', async ($, on) => {
 
   ready = true
   await clock.advance(60_000)
-  expect(JSON.stringify(await band.find({ key: 'sessions' }))).toContain('SUB SESSIONS 1 · all idle')
+  expect(((await band.find({ key: 'sessions' }))?.text ?? '').replace(/\s+/g, ' ')).toContain('SUB SESSIONS 1 · all idle')
   await band.unmount()
 })

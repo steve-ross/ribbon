@@ -56,3 +56,30 @@ test('a link that is not the app\'s own is never run, and the app is asked inste
   expect(shown).toEqual([{ session_id: 'a', target: 'split' }])
   await band.unmount()
 })
+
+test('a working session pulses, one that wants you holds a steady blue, an idle one is gray', async ($, on) => {
+  const { clock } = app(on, [kid('w', 'working'), kid('n', 'needs_input'), kid('u', 'unread'), kid('i', 'idle')])
+  await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
+  await clock.advance(1)
+  const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
+  await band.press({ key: 'subs-fold' })
+
+  const steady = async (id: string) => JSON.stringify(await band.find({ key: `dot-${id}` }))
+  expect(await steady('n')).toContain('"color":"suggestion"')
+  expect(await steady('u')).toContain('"color":"suggestion"')
+  expect(await steady('i')).toContain('"color":"inactive"')
+  for (const id of ['n', 'u', 'i']) expect(await steady(id)).not.toContain('Client')
+
+  const pulse = async () => JSON.stringify((await band.findAll({ type: 'Text', in: 'pulse-w' })).map(t => [t.props.color, t.props.dimColor]))
+  const looks: string[] = []
+  for (let i = 0; i < 4; i++) {
+    await band.advance(300)
+    looks.push(await pulse())
+  }
+  expect(looks).toEqual(['[["warning",true]]', '[["promptBorder",false]]', '[["warning",true]]', '[["warning",false]]'])
+
+  await band.advance(300)
+  await band.setMotionReduced(true)
+  expect(await pulse()).toBe('[["warning",false]]')
+  await band.unmount()
+})

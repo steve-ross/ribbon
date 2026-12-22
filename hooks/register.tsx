@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { EngineInterface, Register, RenderElement } from 'claude-code'
 
 import type { CacheFacts, Fold, SubSession, SubSessions, Window } from '../types'
 import {
@@ -10,7 +10,7 @@ import type { CacheView, Mood } from './cache-art'
 
 // A band above the prompt on the app's own surface, in the person's theme, with
 // dot-matrix bars. Shows how much of each usage window is LEFT, 7-day first, then
-// 5-hour; 7D is orange, 5H is yellow; a window under 15% adds a bold LOW.
+// 5-hour; 7D takes the theme's pink or purple, 5H its yellow; a window under 15% adds a bold LOW.
 //
 // After the first reply it also shows the prompt cache: WARM (red, Robo awake)
 // for an hour after the last request, then COLD (blue, Robo asleep) with what the
@@ -34,6 +34,14 @@ const FAINT = 'promptBorder'
 /** One of Robo's pixels, in monospaced cells: a cell is about twice as tall as wide. */
 const PIX_W = 0.36
 const PIX_H = 0.18
+
+/**
+ * The labels, in the colours of Steve's prompt: the user name, the language
+ * version and the segment before the clock, from the tokyo palette in the
+ * dotfiles' starship.toml. The band's only fixed colours: the theme has no
+ * names for them, and cream on each reads the same in light and dark.
+ */
+const PILL = { usage: '#565f89', sessions: '#006c86', you: '#5a3e8e', ink: '#fbf1c7' } as const
 
 const CELLS = 10
 const LOW_AT = 15
@@ -78,12 +86,15 @@ const listSessions = async ($: EngineInterface, args: Record<string, unknown>): 
   }
 }
 
-/** Each state the sidebar marks, in the order the list and the counts show them. */
+/**
+ * Each state the sidebar marks, in the order the list and the counts show them:
+ * yellow and pulsing at work, a steady blue for one that wants the person.
+ */
 const STATES: Array<{ state: string; word: string; many?: string; color: string }> = [
-  { state: 'needs_input', word: 'needs you', many: 'need you', color: 'warning' },
+  { state: 'needs_input', word: 'needs you', many: 'need you', color: 'suggestion' },
   { state: 'failed', word: 'failed', color: 'error' },
-  { state: 'working', word: 'working', color: 'claude' },
   { state: 'unread', word: 'unread', color: 'suggestion' },
+  { state: 'working', word: 'working', color: 'warning' },
 ]
 const rank = (state: string): number => {
   const i = STATES.findIndex(s => s.state === state)
@@ -136,7 +147,7 @@ const countSubs = async ($: EngineInterface): Promise<void> => {
 
 const NAMES: Record<string, string> = { seven_day: '7D', five_hour: '5H', spend_limit: 'SPEND' }
 const ORDER: Record<string, number> = { seven_day: 0, five_hour: 1 }
-const COLORS: Record<string, string> = { seven_day: 'claude', five_hour: 'warning' }
+const COLORS: Record<string, string> = { seven_day: 'autoAccept', five_hour: 'warning' }
 
 const clean = (list: readonly Window[]): Window[] =>
   list
@@ -192,9 +203,9 @@ const measure = async ($: EngineInterface, lastAt: number | null, model: string 
 }
 
 export const register: Register = on => {
-  let roboFailed = false
+  let clientFailed = false
   on('ui.fault', ($, e, next) => {
-    roboFailed = true
+    clientFailed = true
     return next(e)
   })
 
@@ -266,10 +277,17 @@ export const register: Register = on => {
 
     const ui = $.ui.resolve(e)
     const { Box, Button, Text } = ui
+    // Robo and the working dots move where the surface can run them, and hold still elsewhere or if one ever fails there.
+    const Client = 'Client' in ui && !clientFailed ? ui.Client : null
     // The terminal keeps to one row of text: no Robo, no card, no fold button.
     const isApp = e.surface !== 'terminal'
     // The app's chat column is narrow whatever the screen, so the row is set in its small type.
     const size = isApp ? 'caption' : undefined
+    const pill = (word: string, fill: string) => (
+      <Box key={`pill-${word}`} flexShrink={0} borderStyle="round" borderColor={fill} backgroundColor={fill} paddingX={0} paddingY={0}>
+        <Text size={size} color={PILL.ink} bold>{` ${word} `}</Text>
+      </Box>
+    )
     const list = await read($, windows)
     const now = await $.clock.now()
     const view = viewOf(await read($, cache), now)
@@ -334,7 +352,7 @@ export const register: Register = on => {
 
     const label = (
       <Box key="label" flexShrink={0} marginRight={isWide ? 1 : 3}>
-        <Text size={isWide ? size : undefined} color={TEXT} bold>USAGE</Text>
+        {isApp ? pill('USAGE', PILL.usage) : <Text color={TEXT} bold>USAGE</Text>}
       </Box>
     )
     const usage = list.length > 0
@@ -352,36 +370,62 @@ export const register: Register = on => {
       await update($, subsOpen, was => !was)
       await countSubs($)
     }
+    const dot = (key: string, state: string) => {
+      const color = STATES.find(x => x.state === state)?.color ?? MUTED
+      return (
+        <Box key={`dot-${key}`} flexShrink={0} width={2}>
+          {state === 'working' && Client
+            ? <Client key={`pulse-${key}`} module="./dot.tsx" props={{ color, faint: FAINT }} />
+            : <Text size={size} color={color}>●</Text>}
+        </Box>
+      )
+    }
+    // A button holds no moving part, so each dot sits beside the words that press.
+    const press = (key: string, label: string, child: RenderElement) => kids.length > 0
+      ? <Button key={key} plain label={label} onPress={toggleList}>{child}</Button>
+      : child
+    const verb = isListed ? 'Hide' : 'Show'
     const tally = s && s.total > 0 ? (
-      <Box key="sessions" flexDirection="row" flexWrap="wrap" paddingX={1}>
-        {kids.length > 0 ? <Text size={size} color={MUTED}>{isListed ? '▾ ' : '▸ '}</Text> : null}
-        <Text size={size} color={TEXT} bold>{'SUB SESSIONS '}</Text>
-        <Text size={size} color={MUTED}>{`${s.total}`}</Text>
-        {counts.map(({ n, word, many, color }) => (
-          <Box key={`subs-${word}`} flexDirection="row" flexShrink={0}>
-            <Text size={size} color={MUTED}>{' · '}</Text>
-            <Text size={size} color={color} bold>{`${n} ${n > 1 && many ? many : word}`}</Text>
+      <Box key="sessions" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={2} paddingX={1}>
+        {press('subs-fold', `${verb} sub sessions`, (
+          <Box flexDirection="row" flexShrink={0} alignItems="center">
+            {kids.length > 0 ? <Text size={size} color={MUTED}>{isListed ? '▾ ' : '▸ '}</Text> : null}
+            {isApp ? pill('SUB SESSIONS', PILL.sessions) : <Text color={TEXT} bold>SUB SESSIONS</Text>}
+            <Text size={size} color={MUTED}>{` ${s.total}${counts.length === 0 ? ' · all idle' : ''}`}</Text>
           </Box>
         ))}
-        {counts.length === 0 ? <Text size={size} color={MUTED}>{' · all idle'}</Text> : null}
+        {counts.map(({ n, state, word, many, color }) => {
+          const text = `${n} ${n > 1 && many ? many : word}`
+          return (
+            <Box key={`subs-${state}`} flexDirection="row" alignItems="center" flexShrink={0}>
+              {dot(`count-${state}`, state)}
+              {press(`subs-fold-${state}`, `${verb} sub sessions, ${text}`, <Box><Text size={size} color={color} bold>{text}</Text></Box>)}
+            </Box>
+          )
+        })}
       </Box>
     ) : null
     const sessions = tally && kids.length > 0 ? (
       <Box key="subs" flexDirection="column">
-        <Button key="subs-fold" plain label={isListed ? 'Hide sub sessions' : 'Show sub sessions'} onPress={toggleList}>{tally}</Button>
+        {tally}
         {isListed ? kids.slice(0, LIST_MAX).map(row => {
           const mark = STATES.find(x => x.state === row.state)
           return (
-            <Button key={`sub-${row.id}`} plain label={`Open ${row.title}`} onPress={() => openSession($, row)}>
-              <Box key={`subrow-${row.id}`} flexDirection="row" paddingX={3} hover={{ backgroundColor: 'userMessageBackground' }}>
-                <Box flexShrink={1} flexGrow={1}><Text size={size} color={TEXT} wrap="truncate-end">{row.title}</Text></Box>
-                <Box flexShrink={0} marginLeft={2}><Text size={size} color={mark?.color ?? MUTED} bold={mark !== undefined}>{mark?.word ?? 'idle'}</Text></Box>
+            <Box key={`subrow-${row.id}`} flexDirection="row" alignItems="center" paddingX={2}>
+              {dot(row.id, row.state)}
+              <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+                <Button key={`sub-${row.id}`} plain label={`Open ${row.title}, ${mark?.word ?? 'idle'}`} onPress={() => openSession($, row)}>
+                  <Box key={`subcard-${row.id}`} flexDirection="row" hover={{ backgroundColor: 'userMessageBackground' }}>
+                    <Box flexShrink={1} flexGrow={1} minWidth={0}><Text size={size} color={TEXT} wrap="truncate-end">{row.title}</Text></Box>
+                    <Box flexShrink={0} marginLeft={2}><Text size={size} color={mark?.color ?? MUTED}>{mark?.word ?? 'idle'}</Text></Box>
+                  </Box>
+                </Button>
               </Box>
-            </Button>
+            </Box>
           )
         }) : null}
         {isListed && kids.length > LIST_MAX ? (
-          <Box key="subs-more" paddingX={3}><Text size={size} color={MUTED}>{`${kids.length - LIST_MAX} more in the sidebar`}</Text></Box>
+          <Box key="subs-more" paddingX={4}><Text size={size} color={MUTED}>{`${kids.length - LIST_MAX} more in the sidebar`}</Text></Box>
         ) : null}
       </Box>
     ) : tally
@@ -414,8 +458,6 @@ export const register: Register = on => {
         <Text size={size} color={INK} bold>{` ${word} `}</Text>
       </Box>
     ) : <Text key={`chip-${word}`} backgroundColor={hue} color={INK} bold>{` ${word} `}</Text>
-    // Robo moves where the surface can run him, and stands still elsewhere or if he ever fails there.
-    const Client = 'Client' in ui && !roboFailed ? ui.Client : null
     const mood: Mood = e.props.isWorking ? 'work' : cold ? 'sleep' : 'rest'
     const room = roomOf(mood)
     const hues = { robo: hue, cap: 'error', trim: MUTED }
@@ -430,11 +472,13 @@ export const register: Register = on => {
     )
     const badge = isApp ? [robo, chip(WORD[mode])] : [chip(WORD[mode])]
 
+    // Folded on one row there is room for one figure: the price where it is known. The card has both.
+    const isShort = kind === 'wide' && mine !== undefined
     const summary = cold
       ? [
-          <Text size={size} key="idle" color={hue} bold>{` ${view.idle}`}</Text>,
-          mine ? <Text size={size} key="dot" color={MUTED}> · </Text> : null,
-          mine ? <Text size={size} key="cost" color={TEXT} bold>{usd(costOf(mine, mode, view.tokens))}</Text> : null,
+          isShort ? null : <Text size={size} key="idle" color={hue} bold>{` ${view.idle}`}</Text>,
+          mine && !isShort ? <Text size={size} key="dot" color={MUTED}> · </Text> : null,
+          mine ? <Text size={size} key="cost" color={TEXT} bold>{`${isShort ? ' ' : ''}${usd(costOf(mine, mode, view.tokens))}`}</Text> : null,
         ]
       : [<Text size={size} key="left" color={hue} bold>{` ${Math.max(0, TTL_MIN - view.idleMin)}m left`}</Text>]
 
@@ -566,7 +610,7 @@ export const register: Register = on => {
                 <Box width={7} flexShrink={0}><Text size="caption" color={isMine ? hue : MUTED} bold={isMine}>{m.NAME}</Text></Box>
                 {dotRow(top > 0 ? Math.max(1, lit(price / top, COST_DOTS)) : 1, COST_DOTS, isMine ? hue : MUTED, FAINT)}
                 <Text size="caption" color={isMine ? TEXT : MUTED} bold={isMine} tabular>{usd(price)}</Text>
-                {isMine ? chip('YOU') : null}
+                {isMine ? pill('YOU', PILL.you) : null}
               </Box>
             )
           })}

@@ -51,7 +51,7 @@ test('a cold cache opens the card with the re-cache price, and Hide folds it to 
   const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
   const card = await band.find({ key: 'card' })
   expect(card).toBeDefined()
-  for (const text of ['3d 9h', 'warm 1h', 'cold now', 'RE-CACHE', '770k', '77% of the 1M context', 'NEXT MESSAGE COSTS', ' YOU ', '$15.40', '$6.16', '$3.08', '$0.77'])
+  for (const text of ['3d 9h', 'warm 1h', 'cold now', 'RE-CACHE', '770k', '77% of 1M tokens', 'NEXT MESSAGE COSTS', ' YOU ', '$15.40', '$6.16', '$3.08', '$0.77'])
     expect(JSON.stringify(card)).toContain(text)
   expect(card?.props.flexWrap).toBe('wrap')
 
@@ -112,7 +112,7 @@ test('every colour is a theme key, folded or open, warm or cold', async ($, on) 
   on('classic.SessionStart', () => ({}))
   await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
 
-  const KEYS = ['text', 'inverseText', 'inactive', 'subtle', 'suggestion', 'error', 'warning', 'claude']
+  const KEYS = ['text', 'inverseText', 'inactive', 'subtle', 'suggestion', 'promptBorder', 'error', 'warning', 'claude']
   for (const seconds_since_last_response of [WARM_IDLE, COLD_IDLE]) {
     await $.classic.SessionStart({ source: 'resume', seconds_since_last_response, context_tokens: 770000, model: 'claude-opus-5-5' })
     const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })

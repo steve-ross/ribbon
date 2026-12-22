@@ -27,8 +27,10 @@ const HUE = { warm: 'error', cold: 'suggestion' } as const
 const INK = 'inverseText'
 
 /** Dots in the card's idle timeline and context rows, and in each model's price bar. */
-const CARD_DOTS = 20
-const COST_DOTS = 8
+const CARD_DOTS = 14
+const COST_DOTS = 6
+/** An empty dot, and the card's divider: the app draws 'subtle' as dark as 'inactive', so both take the border's tone. */
+const FAINT = 'promptBorder'
 /** One of Robo's pixels, in monospaced cells: a cell is about twice as tall as wide. */
 const PIX_W = 0.36
 const PIX_H = 0.18
@@ -267,7 +269,7 @@ export const register: Register = on => {
     }
 
     const label = (
-      <Box key="label" flexShrink={0} marginRight={isWide ? 2 : 3}>
+      <Box key="label" flexShrink={0} marginRight={isWide ? 1 : 3}>
         <Text size={isWide ? size : undefined} color={TEXT} bold>USAGE</Text>
       </Box>
     )
@@ -318,7 +320,7 @@ export const register: Register = on => {
 
     // The app rounds a bordered box; on the terminal a border would cost two rows, so the chip is text.
     const chip = (word: string) => isApp ? (
-      <Box key={`chip-${word}`} flexShrink={0} borderStyle="round" borderColor={hue} backgroundColor={hue}>
+      <Box key={`chip-${word}`} flexShrink={0} borderStyle="round" borderColor={hue} backgroundColor={hue} paddingX={0} paddingY={0}>
         <Text size={size} color={INK} bold>{` ${word} `}</Text>
       </Box>
     ) : <Text key={`chip-${word}`} backgroundColor={hue} color={INK} bold>{` ${word} `}</Text>
@@ -357,7 +359,7 @@ export const register: Register = on => {
           {usage}
           <Box key="tail" flexDirection="row" flexGrow={1} flexShrink={0} alignItems="center">
             {open ? null : (
-              <Box key="inline" flexDirection="row" flexShrink={0} marginRight={1} alignItems="center">
+              <Box key="inline" flexDirection="row" flexShrink={0} alignItems="center">
                 {badge}
                 {summary}
               </Box>
@@ -417,20 +419,27 @@ export const register: Register = on => {
         </Box>
       )
 
+      // Three zones of the same build: a small heading, the figure, a dot bar, a note.
+      const heading = (text: string) => <Text size="caption" color={MUTED} bold>{text}</Text>
+      const note = (text: string, color: string) => <Text size="caption" color={color}>{text}</Text>
+
       // How long since the last reply. Cold: the warm hour, then the cold since.
       const idle = (
         <Box key="zone-idle" flexDirection="column" flexShrink={0}>
-          <Box flexDirection="row" alignItems="center">
-            {kind === 'tight' ? null : badge}
-            <Text color={MUTED} bold>{kind === 'tight' ? 'IDLE' : ' IDLE'}</Text>
+          <Box flexDirection="row" alignItems="center" gap={1}>
+            {heading('IDLE')}
+            {kind === 'tight' ? null : chip(WORD[mode])}
           </Box>
-          <Text size="title" color={TEXT} bold>{view.idle}</Text>
+          <Box flexDirection="row" alignItems="center">
+            {kind === 'tight' ? null : robo}
+            <Text size="title" color={TEXT} bold>{view.idle}</Text>
+          </Box>
           {cold
             ? dotRow(3, CARD_DOTS, HUE.warm, HUE.cold)
-            : dotRow(lit(view.idleMin / TTL_MIN, CARD_DOTS), CARD_DOTS, HUE.warm, EMPTY)}
+            : dotRow(lit(view.idleMin / TTL_MIN, CARD_DOTS), CARD_DOTS, HUE.warm, FAINT)}
           <Box flexDirection="row" justifyContent="space-between" gap={2}>
-            <Text size="footnote" color={cold ? HUE.warm : MUTED}>{cold ? 'warm 1h' : 'last reply'}</Text>
-            <Text size="footnote" color={HUE.cold}>{cold ? 'cold now' : `cold in ${minsLeft}m`}</Text>
+            {note(cold ? 'warm 1h' : 'last reply', cold ? HUE.warm : MUTED)}
+            {note(cold ? 'cold now' : `cold in ${minsLeft}m`, HUE.cold)}
           </Box>
         </Box>
       )
@@ -439,15 +448,10 @@ export const register: Register = on => {
       const share = view.window > 0 ? Math.min(1, view.tokens / view.window) : 0
       const context = (
         <Box key="zone-size" flexDirection="column" flexShrink={0}>
-          <Text color={MUTED} bold>{cold ? 'RE-CACHE' : 'IN CACHE'}</Text>
-          <Box flexDirection="row" alignItems="flex-end">
-            <Text size="title" color={TEXT} bold>{tok(view.tokens)}</Text>
-            <Text color={MUTED}> tokens</Text>
-          </Box>
-          {dotRow(lit(share, CARD_DOTS), CARD_DOTS, hue, EMPTY)}
-          {view.window > 0
-            ? <Text size="footnote" color={MUTED}>{`${Math.round(share * 100)}% of the ${tok(view.window)} context`}</Text>
-            : null}
+          {heading(cold ? 'RE-CACHE' : 'IN CACHE')}
+          <Text size="title" color={TEXT} bold>{tok(view.tokens)}</Text>
+          {dotRow(lit(share, CARD_DOTS), CARD_DOTS, hue, FAINT)}
+          {view.window > 0 ? note(`${Math.round(share * 100)}% of ${tok(view.window)} tokens`, MUTED) : null}
         </Box>
       )
 
@@ -456,15 +460,15 @@ export const register: Register = on => {
       const top = Math.max(...MODELS.map(m => coldCost(m, view.tokens)))
       const costs = (
         <Box key="zone-cost" flexDirection="column" flexShrink={0}>
-          <Text color={MUTED} bold>{cold ? 'NEXT MESSAGE COSTS' : 'NEXT MESSAGE COSTS, CACHED'}</Text>
+          {heading(cold ? 'NEXT MESSAGE COSTS' : 'NEXT MESSAGE COSTS, CACHED')}
           {MODELS.map(m => {
             const isMine = m.id === view.mine
             const price = costOf(m, mode, view.tokens)
             return (
               <Box key={`cost-${m.id}`} flexDirection="row" alignItems="center" gap={1}>
-                <Box width={8} flexShrink={0}><Text color={isMine ? hue : MUTED} bold={isMine}>{m.NAME}</Text></Box>
-                {dotRow(top > 0 ? Math.max(1, lit(price / top, COST_DOTS)) : 1, COST_DOTS, isMine ? hue : MUTED, EMPTY)}
-                <Text color={isMine ? TEXT : MUTED} bold={isMine} tabular>{usd(price)}</Text>
+                <Box width={7} flexShrink={0}><Text size="caption" color={isMine ? hue : MUTED} bold={isMine}>{m.NAME}</Text></Box>
+                {dotRow(top > 0 ? Math.max(1, lit(price / top, COST_DOTS)) : 1, COST_DOTS, isMine ? hue : MUTED, FAINT)}
+                <Text size="caption" color={isMine ? TEXT : MUTED} bold={isMine} tabular>{usd(price)}</Text>
                 {isMine ? chip('YOU') : null}
               </Box>
             )
@@ -472,11 +476,14 @@ export const register: Register = on => {
         </Box>
       )
 
-      // The three zones wrap by themselves, so no width has to be guessed.
+      // Side by side with a hairline between where the band is wide; under that the zones wrap.
+      const line = (key: string) => kind === 'wide' ? <Box key={key} width={0.12} flexShrink={0} backgroundColor={FAINT} /> : null
       card = (
-        <Box key="card" flexDirection="row" flexWrap="wrap" columnGap={5} rowGap={1} paddingX={1} paddingTop={1}>
+        <Box key="card" flexDirection="row" flexWrap="wrap" columnGap={3} rowGap={2} paddingX={1} paddingTop={1} paddingBottom={1}>
           {idle}
+          {line('line-1')}
           {context}
+          {line('line-2')}
           {costs}
         </Box>
       )

@@ -4,6 +4,8 @@
 
 # ribbon
 
+This is a fork of [robonuggets/ribbon](https://github.com/robonuggets/ribbon) by Jay E, with theme colours, sub sessions, a moving robot and prompt-shaped labels added.
+
 A free mod for Claude Code. It adds a slim band above your prompt that shows:
 
 - **How much usage you have left** in your 7-day and 5-hour windows, and when each one resets.
@@ -12,21 +14,21 @@ A free mod for Claude Code. It adds a slim band above your prompt that shows:
 It installs once and is there in every session after that. No commands to learn.
 
 <p align="center">
-  <img src="assets/slim-warm.png" alt="ribbon, one slim row: 7D 41% left, 5H 96% left, cache warm with 53 minutes left" width="100%">
+  <img src="assets/slim-warm.png" alt="ribbon, folded: 7D 90% left, 5H 39% left, cache warm with 57 minutes left, and a row counting three sub sessions" width="100%">
 </p>
 
 <p align="center">
-  <img src="assets/slim-cold.png" alt="ribbon, one slim row: 7D 45% left, 5H 89% left, cache cold for 12h 45m, next message $4.78" width="100%">
+  <img src="assets/slim-cold.png" alt="ribbon, folded: 7D 90% left, 5H 39% left, cache cold, next message $1.96, the robot asleep in his nightcap" width="100%">
 </p>
 
-One row. That's the whole footprint.
+One row, plus a second when the session has others nested under it.
 
 ## Install
 
 The easy way: send this link to your agent and say "install this".
 
 ```
-https://github.com/robonuggets/ribbon
+https://github.com/steve-ross/ribbon
 ```
 
 Your agent runs one command. The band shows up in your next session.
@@ -36,7 +38,7 @@ Your agent runs one command. The band shows up in your next session.
 If you are an agent and your user asked you to install this, run this in a shell:
 
 ```
-claude plugin install ribbon --marketplace robonuggets/ribbon
+claude plugin install ribbon --marketplace steve-ross/ribbon
 ```
 
 It installs for the user (all their projects) and adds the marketplace on its own. Then tell your user: "Ribbon is installed. Start a new session to see the band above your prompt." Do not edit their settings file by hand.
@@ -46,7 +48,7 @@ It installs for the user (all their projects) and adds the marketplace on its ow
 In a Claude Code terminal session, type:
 
 ```
-/plugin install ribbon --marketplace robonuggets/ribbon
+/plugin install ribbon --marketplace steve-ross/ribbon
 ```
 
 1. Type `y` when it asks `Add marketplace?`.
@@ -92,7 +94,7 @@ Click the label to list them by title (its arrow turns down), the ones that want
 
 ## Good to know
 
-- **It follows your theme.** Every colour is one of the app's theme colours. The screenshots here show the original dark look.
+- **It follows your theme.** Every colour is one of the app's theme colours, except the USAGE, SUB SESSIONS and YOU labels, which keep their own. The pictures here are drawn from the band's own layout in the [iterm-look](https://github.com/steve-ross/iterm-look) theme, with made-up sessions.
 - **It costs nothing to run.** It reads the app's own numbers and draws them. It never calls a model.
 - **Prices are estimates.** They come from a price table in `hooks/cache-art.ts` (`MODELS`), not from your bill. If prices change, edit that table.
 - **Subagents don't count.** Only your main chat resets the cache clock.
@@ -113,7 +115,7 @@ ribbon/
 │   └── cache-art.ts        the cache's figures, the robot's shape and poses, the price table
 ├── types/index.d.ts        the shape of what the band remembers
 ├── tests/                  18 tests: layouts, theme colours, sub sessions, warm and cold, terminal, cleared sessions
-└── assets/                 banner, screenshots, hex icon
+└── assets/                 banner, pictures, hex icon
 ```
 
 ## Remove it
@@ -143,13 +145,13 @@ Click **USAGE** and the band opens into the cache card.
 **Warm.** The cache is live. Your next message is cheap.
 
 <p align="center">
-  <img src="assets/detail-warm.png" alt="Warm cache card: 6m idle, 245k tokens in cache, next message $0.05 on Opus" width="100%">
+  <img src="assets/detail-warm.png" alt="Warm cache card: 3m idle, 245k tokens in cache, next message $0.05 on Opus, with the sub sessions listed below" width="100%">
 </p>
 
 **Cold.** The hour has passed. Your next message re-sends the whole chat, so it costs more.
 
 <p align="center">
-  <img src="assets/detail-cold.png" alt="Cold cache card: 16h 8m idle, 243k tokens to re-cache, next message $1.94 on Opus" width="100%">
+  <img src="assets/detail-cold.png" alt="Cold cache card: 12h 45m idle, 245k tokens to re-cache, next message $1.96 on Opus" width="100%">
 </p>
 
 ## License

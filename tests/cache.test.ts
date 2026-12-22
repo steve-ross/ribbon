@@ -166,7 +166,8 @@ test('a session with others nested under it counts them by state', async ($, on)
   const clock = mock.clock(on, { now: NOW })
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1000000 }, rateLimits: WINDOWS } }))
-  const row = (state: string, over: Record<string, unknown> = {}) => ({ sessionId: 'x', isArchived: false, nestedUnder: 'me', state, ...over })
+  let made = 0
+  const row = (state: string, over: Record<string, unknown> = {}) => ({ sessionId: `s${++made}`, isArchived: false, nestedUnder: 'me', state, ...over })
   const rows = [row('working'), row('working'), row('needs_input'), row('idle'), row('idle', { nestedUnder: undefined, startedBy: 'me' }), row('working', { nestedUnder: 'other' }), row('unread', { isArchived: true })]
   on('mcp.call', ($, e) => ({ value: { isError: false, content: [{ type: 'text', text: JSON.stringify(e.tool === 'get_session' ? { sessionId: 'me' } : rows) }] } }))
   await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
@@ -176,5 +177,52 @@ test('a session with others nested under it counts them by state', async ($, on)
   const text = JSON.stringify(await band.find({ key: 'sessions' }))
   expect(text).toContain('SUB SESSIONS 5 · 2 working · 1 needs you')
   expect(text).not.toContain('unread')
+  await band.unmount()
+})
+
+const TOO_LONG = 'Error: result (265,314 characters across 5,890 lines) exceeds maximum allowed tokens.'
+const nested = (id: string, state: string) => ({ sessionId: id, nestedUnder: 'me', state })
+
+test('the count asks for short lists, merges them, and reads "none found" as none', async ($, on) => {
+  mock.store(on)
+  const clock = mock.clock(on, { now: NOW })
+  on('session.start', ($, e) => ({ cwd: e.cwd }))
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1000000 }, rateLimits: WINDOWS } }))
+  // As the app does: a long list comes back as an error in words, not marked as an error.
+  on('mcp.call', ($, e) => {
+    const args = e.args as { limit?: number; linked?: boolean }
+    const text =
+      e.tool === 'get_session' ? JSON.stringify({ sessionId: 'me' })
+      : (args.limit ?? 0) > 100 ? TOO_LONG
+      : args.linked ? JSON.stringify([nested('a', 'working'), nested('old', 'idle')])
+      : JSON.stringify([nested('a', 'working'), nested('b', 'idle')])
+    return { value: { isError: false, content: [{ type: 'text', text }] } }
+  })
+  await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
+  await clock.advance(1)
+
+  const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
+  expect(JSON.stringify(await band.find({ key: 'sessions' }))).toContain('SUB SESSIONS 3 · 1 working')
+  await band.unmount()
+})
+
+test('a count that fails at first is tried again', async ($, on) => {
+  mock.store(on)
+  const clock = mock.clock(on, { now: NOW })
+  on('session.start', ($, e) => ({ cwd: e.cwd }))
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1000000 }, rateLimits: WINDOWS } }))
+  let ready = false
+  on('mcp.call', ($, e) => {
+    const text = !ready ? TOO_LONG : e.tool === 'get_session' ? JSON.stringify({ sessionId: 'me' }) : (e.args as { linked?: boolean }).linked ? 'No other sessions found.' : JSON.stringify([nested('a', 'idle')])
+    return { value: { isError: false, content: [{ type: 'text', text }] } }
+  })
+  await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
+  await clock.advance(1)
+  const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
+  expect(await band.find({ key: 'sessions' })).toBeUndefined()
+
+  ready = true
+  await clock.advance(60_000)
+  expect(JSON.stringify(await band.find({ key: 'sessions' }))).toContain('SUB SESSIONS 1 · all idle')
   await band.unmount()
 })

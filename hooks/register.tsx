@@ -49,13 +49,32 @@ const subs = atom({ plugin: 'ribbon', key: 'subs' } as const, null as SubSession
 
 /** How often a session that has sub sessions counts them again. */
 const SUBS_MS = 60_000
+/** How many failed counts in a row before a session stops asking until its next reply. */
+const SUBS_TRIES = 5
 const APP_SESSIONS = 'ccd_session_mgmt'
+/**
+ * The app refuses a list that is too long, and a few hundred sessions is. So
+ * this asks for the most recent ones, and for the linked ones however old.
+ */
+const LISTS = [{ limit: 60 }, { linked: true, limit: 60 }]
 
 const callApp = async ($: EngineInterface, tool: string, args: Record<string, unknown>): Promise<unknown> => {
   const r = await $.mcp.call(APP_SESSIONS, tool, args)
   if (r.isError) return null
   for (const block of r.content) if (block.type === 'text' && typeof block.text === 'string') return JSON.parse(block.text)
   return null
+}
+
+type SessionRow = { sessionId?: string; nestedUnder?: string; startedBy?: string; isArchived?: boolean; state?: string }
+
+/** One list of sessions, or null when the app answered with words instead (none found, or too long). */
+const listSessions = async ($: EngineInterface, args: Record<string, unknown>): Promise<SessionRow[] | null> => {
+  try {
+    const rows = await callApp($, 'list_sessions', args)
+    return Array.isArray(rows) ? (rows as SessionRow[]) : null
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -67,8 +86,9 @@ const countSubs = async ($: EngineInterface): Promise<void> => {
   let found: SubSessions | null = null
   try {
     const self = (await callApp($, 'get_session', { session_id: 'self' })) as { sessionId?: string } | null
-    const rows = self?.sessionId ? await callApp($, 'list_sessions', { limit: 500 }) : null
-    if (self?.sessionId && Array.isArray(rows)) {
+    const lists = self?.sessionId ? (await Promise.all(LISTS.map(args => listSessions($, args)))).filter(l => l !== null) : []
+    if (self?.sessionId && lists.length > 0) {
+      const rows = [...new Map(lists.flat().map(r => [r.sessionId, r] as const)).values()]
       const mine = rows.filter(r => (r.nestedUnder ?? r.startedBy) === self.sessionId && !r.isArchived)
       const count = (state: string) => mine.filter(r => r.state === state).length
       found = { total: mine.length, working: count('working'), waiting: count('needs_input'), unread: count('unread'), failed: count('failed') }
@@ -140,10 +160,13 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await pull($)
     $.clock.every(TICK_MS, () => $.ui.invalidate('ui.render'))
-    // Counting waits for nothing and holds nothing up; only a session that has sub sessions keeps counting.
+    // Counting waits for nothing and holds nothing up; only a session that has sub sessions keeps counting, and a failed count is tried again.
     $.clock.after(0, () => countSubs($))
+    let failed = 0
     $.clock.every(SUBS_MS, async () => {
-      if (((await read($, subs))?.total ?? 0) > 0) await countSubs($)
+      const now = await read($, subs)
+      failed = now === null ? failed + 1 : 0
+      if (now === null ? failed <= SUBS_TRIES : now.total > 0) await countSubs($)
     })
     return next(e)
   })

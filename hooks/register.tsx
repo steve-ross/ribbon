@@ -3,10 +3,10 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { CacheFacts, Fold, SubSession, SubSessions, Window } from '../types'
 import {
-  MODELS, POSES, ROBO_H, SCENE_W, TTL_MIN, TTL_MS, WORD,
-  coldCost, costOf, familyOf, fmtIdle, kindOf, lit, mineModel, roboShapes, tok, usd,
+  MODELS, POSES, TTL_MIN, TTL_MS, WORD,
+  coldCost, costOf, familyOf, fmtIdle, kindOf, lit, mineModel, roboParts, roomOf, tok, usd,
 } from './cache-art'
-import type { CacheView, Mood, Scene } from './cache-art'
+import type { CacheView, Mood } from './cache-art'
 
 // A band above the prompt on the app's own surface, in the person's theme, with
 // dot-matrix bars. Shows how much of each usage window is LEFT, 7-day first, then
@@ -417,19 +417,18 @@ export const register: Register = on => {
     // Robo moves where the surface can run him, and stands still elsewhere or if he ever fails there.
     const Client = 'Client' in ui && !roboFailed ? ui.Client : null
     const mood: Mood = e.props.isWorking ? 'work' : cold ? 'sleep' : 'rest'
-    const robo = (scene: Scene) => {
-      const shown: Scene = mood === 'sleep' && Client ? scene : 'day'
-      return (
-        <Box key="robo" mono position="relative" flexShrink={0} marginRight={shown === 'day' ? 1 : 0} width={SCENE_W[shown] * PIX_W} height={ROBO_H * PIX_H}>
-          {Client ? (
-            <Client key="robo-moves" module="./robo.tsx" props={{ mood, scene: shown, hue, zHue: MUTED, moonHue: 'warning', pixW: PIX_W, pixH: PIX_H }} width="100%" height="100%" />
-          ) : roboShapes(POSES[mood]).map((r, i) => (
-            <Box key={`px-${i}`} position="absolute" left={r.x * PIX_W} top={r.y * PIX_H} width={r.w * PIX_W} height={r.h * PIX_H} backgroundColor={hue} />
-          ))}
-        </Box>
-      )
-    }
-    const badge = isApp ? [robo('night'), chip(WORD[mode])] : [chip(WORD[mode])]
+    const room = roomOf(mood)
+    const hues = { robo: hue, cap: 'error', trim: MUTED }
+    const robo = (
+      <Box key="robo" mono position="relative" flexShrink={0} marginRight={1} width={room.w * PIX_W} height={room.h * PIX_H}>
+        {Client ? (
+          <Client key="robo-moves" module="./robo.tsx" props={{ mood, hues, pixW: PIX_W, pixH: PIX_H }} width="100%" height="100%" />
+        ) : roboParts(POSES[mood], room.top).map((r, i) => (
+          <Box key={`px-${i}`} position="absolute" left={r.x * PIX_W} top={r.y * PIX_H} width={r.w * PIX_W} height={r.h * PIX_H} backgroundColor={hues[r.tone]} />
+        ))}
+      </Box>
+    )
+    const badge = isApp ? [robo, chip(WORD[mode])] : [chip(WORD[mode])]
 
     const summary = cold
       ? [
@@ -529,7 +528,7 @@ export const register: Register = on => {
             {kind === 'tight' ? null : chip(WORD[mode])}
           </Box>
           <Box flexDirection="row" alignItems="center">
-            {kind === 'tight' ? null : robo('moon')}
+            {kind === 'tight' ? null : robo}
             <Text size="title" color={TEXT} bold>{view.idle}</Text>
           </Box>
           {cold

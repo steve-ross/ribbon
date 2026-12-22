@@ -1,18 +1,19 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { LID, ROBO_H, ROBO_W, TICK, poseAt, roboShapes } from '../hooks/cache-art'
+import { LID, TICK, poseAt, roboParts, roomOf } from '../hooks/cache-art'
 
 const NOW = Date.parse('2098-12-31T22:00:00Z')
 const PROPS = { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 12, bodyColumns: 80, scroll: { offset: 0, bodyRows: 12 }, view: {} } as const
 const resume = (seconds_since_last_response: number) => ({ source: 'resume', seconds_since_last_response, context_tokens: 770000, model: 'claude-opus-5-5' }) as const
 
-test('no pose leaves the grid, and the feet stay on the ground', () => {
+test('no pose leaves its room, and the feet stay on the ground', () => {
   for (const mood of ['work', 'rest', 'sleep'] as const) {
+    const room = roomOf(mood)
     for (let step = 0; step < 80; step++) {
-      const shapes = roboShapes(poseAt(mood, step))
-      expect(Math.min(...shapes.map(s => s.y))).toBeGreaterThanOrEqual(0)
-      expect(Math.max(...shapes.map(s => s.x + s.w))).toBe(ROBO_W)
-      expect(Math.abs(Math.max(...shapes.map(s => s.y + s.h)) - ROBO_H)).toBeLessThan(0.001)
+      const parts = roboParts(poseAt(mood, step), room.top)
+      expect(Math.min(...parts.map(s => s.y))).toBeGreaterThan(-0.001)
+      expect(Math.max(...parts.map(s => s.x + s.w))).toBeLessThan(room.w + 0.001)
+      expect(Math.abs(Math.max(...parts.map(s => s.y + s.h)) - room.h)).toBeLessThan(0.001)
     }
   }
 })
@@ -60,14 +61,7 @@ test('Robo sleeps once the cache is cold', async ($, on) => {
   const moves = await band.find({ key: 'robo-moves' })
   expect(JSON.stringify(moves?.props)).toContain('"mood":"sleep"')
 
-  // The open card has the moon; his Z's come and go.
-  const count = async (name: string) => (await band.findAll({ type: 'Box', in: 'robo-moves' })).filter(b => String(b.props.key).startsWith(`${name}-`)).length
-  expect(await count('moon')).toBeGreaterThan(0)
-  const zs = new Set<number>()
-  for (let i = 0; i < 16; i++) {
-    await band.advance(TICK)
-    zs.add(await count('z'))
-  }
-  expect([...zs].sort()).toEqual([0, 1, 2])
+  const cap = (await band.findAll({ type: 'Box', in: 'robo-moves' })).filter(b => b.props.backgroundColor === 'error')
+  expect(cap.length).toBeGreaterThan(0)
   await band.unmount()
 })

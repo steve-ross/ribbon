@@ -75,7 +75,7 @@ The card shows how long you've been idle, how many tokens are in the cache, and 
 
 ### The robot
 
-In the desktop app he walks on the spot while Claude works, blinks now and then while the cache is warm, and sleeps once it is cold, with Z's rising and, on the open card, a moon. He holds still while the window is in the background, and if you've asked for reduced motion.
+In the desktop app he walks on the spot while Claude works, blinks now and then while the cache is warm, and sleeps in his nightcap once it is cold. He holds still while the window is in the background, and if you've asked for reduced motion.
 
 ### Sub sessions
 

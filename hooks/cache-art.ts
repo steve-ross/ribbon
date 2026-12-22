@@ -69,26 +69,36 @@ export const mineModel = (v: CacheView): Model | undefined => MODELS.find(m => m
 // ---------- Robo ----------
 // In pixels of his own grid. His parts overlap, so no seam shows where two meet part way through a screen pixel.
 export type Shape = { x: number; y: number; w: number; h: number }
-export const ROBO_W = 8
+const ROBO_W = 8
 export const ROBO_H = 7
+/** Which of a drawing's colours a part takes. */
+export type Tone = 'robo' | 'cap' | 'trim'
+export type Part = Shape & { tone: Tone }
 const HIP = 5.5
 const BODY: Shape[] = [
-  { x: 2, y: 0, w: 1, h: 1.5 }, { x: 5, y: 0, w: 1, h: 1.5 }, // antennae
   { x: 0, y: 1, w: 8, h: 2 }, { x: 0, y: 4, w: 8, h: 2 }, // above and below his eyes
   { x: 0, y: 1, w: 1, h: 5 }, { x: 2, y: 1, w: 4, h: 5 }, { x: 7, y: 1, w: 1, h: 5 }, // beside and between them
+]
+const ANTENNAE: Shape[] = [{ x: 2, y: 0, w: 1, h: 1.5 }, { x: 5, y: 0, w: 1, h: 1.5 }]
+/** His nightcap, over the antennae: it leans right, and its tip hangs past his head. */
+const CAP: Part[] = [
+  { x: 1, y: -0.5, w: 6, h: 1.2, tone: 'cap' }, { x: 2, y: -1.4, w: 4.6, h: 1.2, tone: 'cap' },
+  { x: 3, y: -2.3, w: 4.4, h: 1.2, tone: 'cap' }, { x: 7, y: -1.8, w: 1.5, h: 1.2, tone: 'cap' },
+  { x: 7.7, y: -1.1, w: 1.3, h: 1.4, tone: 'cap' },
+  { x: 0, y: 0.4, w: 8, h: 1.1, tone: 'trim' }, { x: 8.3, y: 0.2, w: 1.7, h: 1.7, tone: 'trim' },
 ]
 const FEET = [{ x: 0, w: 1, pair: 'outer' }, { x: 7, w: 1, pair: 'outer' }, { x: 3, w: 2, pair: 'inner' }] as const
 const EYES = [1, 6]
 export const LID = 0.9
 
-/** How far his body sinks, which feet are off the ground, whether his eyes are shut, and how many Z's have risen. */
-export type Pose = { sink: number; lift: 'none' | 'outer' | 'inner'; isShut: boolean; zs: number }
+/** How far his body sinks, which feet are off the ground, whether his eyes are shut, and whether he wears his nightcap. */
+export type Pose = { sink: number; lift: 'none' | 'outer' | 'inner'; isShut: boolean; hasCap: boolean }
 /** Walking on the spot while Claude works, at rest while the cache is warm, asleep once it is cold. */
 export type Mood = 'work' | 'rest' | 'sleep'
 
-const STAND: Pose = { sink: 0, lift: 'none', isShut: false, zs: 0 }
+const STAND: Pose = { sink: 0, lift: 'none', isShut: false, hasCap: false }
 /** Each mood holding still: the first draw, less motion, a window in the background. */
-export const POSES: Record<Mood, Pose> = { work: STAND, rest: STAND, sleep: { ...STAND, sink: 0.5, isShut: true, zs: 2 } }
+export const POSES: Record<Mood, Pose> = { work: STAND, rest: STAND, sleep: { ...STAND, sink: 0.5, isShut: true, hasCap: true } }
 
 /** One step of the animation, in milliseconds. */
 export const TICK = 220
@@ -98,32 +108,27 @@ const BLINK = 20
 const BREATH = 8
 
 export const poseAt = (mood: Mood, step: number): Pose => {
-  if (mood === 'sleep') return { ...POSES.sleep, sink: Math.floor(step / BREATH) % 2 === 0 ? 0.5 : 0, zs: Math.floor(step / (BREATH / 2)) % 4 }
+  if (mood === 'sleep') return { ...POSES.sleep, sink: Math.floor(step / BREATH) % 2 === 0 ? 0.5 : 0 }
   const pose = mood === 'work' ? (WALK[step % WALK.length] ?? STAND) : STAND
   return step % BLINK === BLINK - 1 ? { ...pose, isShut: true } : pose
 }
 
-/** Robo in a pose. His feet stay on the ground, so no pose is taller than another. */
-export const roboShapes = ({ sink, lift, isShut }: Pose): Shape[] => [
-  ...BODY.map(r => ({ ...r, y: r.y + sink })),
-  ...FEET.map(({ x, w, pair }) => ({ x, w, y: HIP + sink, h: (lift === pair ? 6.4 + sink : ROBO_H) - HIP - sink })),
-  // His eyes are gaps: shut, a lid leaves a slit of each.
-  ...(isShut ? EYES.map(x => ({ x: x - 0.25, y: 2.75 + sink, w: 1.5, h: LID })) : []),
-]
+/** The room a mood's drawing takes, in his pixels; `top` is how much of it is above his antennae. */
+export const roomOf = (mood: Mood): { w: number; h: number; top: number } =>
+  POSES[mood].hasCap ? { w: 10, h: ROBO_H + 2.4, top: 2.4 } : { w: ROBO_W, h: ROBO_H, top: 0 }
 
-// ---------- Night, to the right of him while he sleeps ----------
-/** How wide the drawing is with him awake, with his Z's, and with the moon as well. */
-export const SCENE_W = { day: ROBO_W, night: 16, moon: 23 } as const
-export type Scene = keyof typeof SCENE_W
-
-/** His Z's, as letters: at this size one drawn in pixels reads as an I. The small one leaves his head first. */
-export const ZS = [{ text: 'z', x: 8.6, y: 1 }, { text: 'Z', x: 11.4, y: -0.8 }]
-
-/** A crescent, open to the right. */
-export const MOON: Shape[] = [
-  { x: 17, y: 0.5, w: 3, h: 1 }, { x: 16, y: 1.5, w: 3, h: 1 }, { x: 16, y: 1.5, w: 2, h: 4 },
-  { x: 16, y: 4.5, w: 3, h: 1 }, { x: 17, y: 5.5, w: 3, h: 1 }, { x: 17, y: 1, w: 1, h: 5 },
-]
+/** Robo in a pose, from the top of his room, back to front. His feet stay on the ground, so he never shifts the row. */
+export const roboParts = ({ sink, lift, isShut, hasCap }: Pose, top = 0): Part[] => {
+  const body: Shape[] = [
+    ...(hasCap ? [] : ANTENNAE).map(r => ({ ...r, y: r.y + sink })),
+    ...BODY.map(r => ({ ...r, y: r.y + sink })),
+    ...FEET.map(({ x, w, pair }) => ({ x, w, y: HIP + sink, h: (lift === pair ? 6.4 + sink : ROBO_H) - HIP - sink })),
+    // His eyes are gaps: shut, a lid leaves a slit of each.
+    ...(isShut ? EYES.map(x => ({ x: x - 0.25, y: 2.75 + sink, w: 1.5, h: LID })) : []),
+  ]
+  const cap = hasCap ? CAP.map(r => ({ ...r, y: r.y + sink })) : []
+  return [...body.map(r => ({ ...r, tone: 'robo' as const })), ...cap].map(r => ({ ...r, y: r.y + top }))
+}
 
 /** How many of `cells` dots a share from 0 to 1 lights. */
 export const lit = (share: number, cells: number): number =>

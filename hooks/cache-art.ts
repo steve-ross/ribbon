@@ -67,15 +67,49 @@ export type CacheView = {
 export const mineModel = (v: CacheView): Model | undefined => MODELS.find(m => m.id === v.mine)
 
 // ---------- Robo ----------
-const ROBO_PIX = ['..X..X..', 'XXXXXXXX', 'XXXXXXXX', 'X.XXXX.X', 'XXXXXXXX', 'XXXXXXXX', 'X..XX..X']
-
-/** Robo as filled runs, in pixels of his own grid. Runs, not single pixels, so no seams show inside a row. */
-export type Run = { x: number; y: number; w: number }
+// In pixels of his own grid. His parts overlap, so no seam shows where two meet part way through a screen pixel.
+export type Shape = { x: number; y: number; w: number; h: number }
 export const ROBO_W = 8
-export const ROBO_H = ROBO_PIX.length
-export const ROBO: Run[] = ROBO_PIX.flatMap((row, y) =>
-  [...row.matchAll(/X+/g)].map(m => ({ x: m.index ?? 0, y, w: m[0].length })),
-)
+export const ROBO_H = 7
+const HIP = 5.5
+const BODY: Shape[] = [
+  { x: 2, y: 0, w: 1, h: 1.5 }, { x: 5, y: 0, w: 1, h: 1.5 }, // antennae
+  { x: 0, y: 1, w: 8, h: 2 }, { x: 0, y: 4, w: 8, h: 2 }, // above and below his eyes
+  { x: 0, y: 1, w: 1, h: 5 }, { x: 2, y: 1, w: 4, h: 5 }, { x: 7, y: 1, w: 1, h: 5 }, // beside and between them
+]
+const FEET = [{ x: 0, w: 1, pair: 'outer' }, { x: 7, w: 1, pair: 'outer' }, { x: 3, w: 2, pair: 'inner' }] as const
+const EYES = [1, 6]
+export const LID = 0.9
+
+/** How far his body sinks, which feet are off the ground, and whether his eyes are shut. */
+export type Pose = { sink: number; lift: 'none' | 'outer' | 'inner'; isShut: boolean }
+/** Walking on the spot while Claude works, at rest while the cache is warm, asleep once it is cold. */
+export type Mood = 'work' | 'rest' | 'sleep'
+
+const STAND: Pose = { sink: 0, lift: 'none', isShut: false }
+/** Each mood holding still: the first draw, less motion, a window in the background. */
+export const POSES: Record<Mood, Pose> = { work: STAND, rest: STAND, sleep: { ...STAND, sink: 0.5, isShut: true } }
+
+/** One step of the animation, in milliseconds. */
+export const TICK = 220
+const WALK: Pose[] = [{ ...STAND, lift: 'outer' }, { ...STAND, sink: 0.5 }, { ...STAND, lift: 'inner' }, { ...STAND, sink: 0.5 }]
+/** Steps between blinks, and steps in one slow breath in or out. */
+const BLINK = 20
+const BREATH = 8
+
+export const poseAt = (mood: Mood, step: number): Pose => {
+  if (mood === 'sleep') return { ...POSES.sleep, sink: Math.floor(step / BREATH) % 2 === 0 ? 0.5 : 0 }
+  const pose = mood === 'work' ? (WALK[step % WALK.length] ?? STAND) : STAND
+  return step % BLINK === BLINK - 1 ? { ...pose, isShut: true } : pose
+}
+
+/** Robo in a pose. His feet stay on the ground, so no pose is taller than another. */
+export const roboShapes = ({ sink, lift, isShut }: Pose): Shape[] => [
+  ...BODY.map(r => ({ ...r, y: r.y + sink })),
+  ...FEET.map(({ x, w, pair }) => ({ x, w, y: HIP + sink, h: (lift === pair ? 6.4 + sink : ROBO_H) - HIP - sink })),
+  // His eyes are gaps: shut, a lid leaves a slit of each.
+  ...(isShut ? EYES.map(x => ({ x: x - 0.25, y: 2.75 + sink, w: 1.5, h: LID })) : []),
+]
 
 /** How many of `cells` dots a share from 0 to 1 lights. */
 export const lit = (share: number, cells: number): number =>

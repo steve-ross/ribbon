@@ -3,17 +3,17 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { CacheFacts, Fold, SubSessions, Window } from '../types'
 import {
-  MODELS, ROBO, ROBO_H, ROBO_W, TTL_MIN, TTL_MS, WORD,
-  coldCost, costOf, familyOf, fmtIdle, kindOf, lit, mineModel, tok, usd,
+  MODELS, POSES, ROBO_H, ROBO_W, TTL_MIN, TTL_MS, WORD,
+  coldCost, costOf, familyOf, fmtIdle, kindOf, lit, mineModel, roboShapes, tok, usd,
 } from './cache-art'
-import type { CacheView } from './cache-art'
+import type { CacheView, Mood } from './cache-art'
 
 // A band above the prompt on the app's own surface, in the person's theme, with
 // dot-matrix bars. Shows how much of each usage window is LEFT, 7-day first, then
 // 5-hour; 7D is orange, 5H is yellow; a window under 15% adds a bold LOW.
 //
-// After the first reply it also shows the prompt cache: WARM (red, Robo bobbing)
-// for an hour after the last request, then COLD (blue, Robo frozen) with what the
+// After the first reply it also shows the prompt cache: WARM (red, Robo awake)
+// for an hour after the last request, then COLD (blue, Robo asleep) with what the
 // next message costs to re-cache. Hide / Show folds the card; warm starts folded,
 // cold starts open, and a choice holds until the cache flips. Zero token cost:
 // it reads the engine's own figures and draws.
@@ -157,6 +157,12 @@ const measure = async ($: EngineInterface, lastAt: number | null, model: string 
 }
 
 export const register: Register = on => {
+  let roboFailed = false
+  on('ui.fault', ($, e, next) => {
+    roboFailed = true
+    return next(e)
+  })
+
   on('session.start', async ($, e, next) => {
     await pull($)
     $.clock.every(TICK_MS, () => $.ui.invalidate('ui.render'))
@@ -347,10 +353,15 @@ export const register: Register = on => {
         <Text size={size} color={INK} bold>{` ${word} `}</Text>
       </Box>
     ) : <Text key={`chip-${word}`} backgroundColor={hue} color={INK} bold>{` ${word} `}</Text>
+    // Robo moves where the surface can run him, and stands still elsewhere or if he ever fails there.
+    const Client = 'Client' in ui && !roboFailed ? ui.Client : null
+    const mood: Mood = e.props.isWorking ? 'work' : cold ? 'sleep' : 'rest'
     const robo = (
       <Box key="robo" mono position="relative" flexShrink={0} marginRight={1} width={ROBO_W * PIX_W} height={ROBO_H * PIX_H}>
-        {ROBO.map((r, i) => (
-          <Box key={`px-${i}`} position="absolute" left={r.x * PIX_W} top={r.y * PIX_H} width={r.w * PIX_W} height={PIX_H} backgroundColor={hue} />
+        {Client ? (
+          <Client key="robo-moves" module="./robo.tsx" props={{ mood, hue, pixW: PIX_W, pixH: PIX_H }} width="100%" height="100%" />
+        ) : roboShapes(POSES[mood]).map((r, i) => (
+          <Box key={`px-${i}`} position="absolute" left={r.x * PIX_W} top={r.y * PIX_H} width={r.w * PIX_W} height={r.h * PIX_H} backgroundColor={hue} />
         ))}
       </Box>
     )

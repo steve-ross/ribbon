@@ -73,6 +73,10 @@ Click **Show** to open the cache card, and **Hide** to fold it. Warm starts fold
 
 The card shows how long you've been idle, how many tokens are in the cache, and what the next message costs on each model. Your model is marked **YOU**. See [Up close](#up-close) below.
 
+### The robot
+
+In the desktop app he walks on the spot while Claude works, blinks now and then while the cache is warm, and sleeps once it is cold. He holds still while the window is in the background, and if you've asked for reduced motion.
+
 ### Sub sessions
 
 In the desktop app, a session with others nested under it in the sidebar gets one more row: how many there are, and how many are working, need you, failed or are unread. It counts after each reply and once a minute, looking at the 60 most recent sessions and any linked ones. Other sessions don't show the row.
@@ -101,9 +105,10 @@ ribbon/
 ├── hooks/
 │   ├── hooks.json          points to the module
 │   ├── register.tsx        the band: usage, cache tracking, layout
-│   └── cache-art.ts        the cache's figures, the robot's shape, the price table
+│   ├── robo.tsx            the robot, moving
+│   └── cache-art.ts        the cache's figures, the robot's shape and poses, the price table
 ├── types/index.d.ts        the shape of what the band remembers
-├── tests/                  12 tests: layouts, theme colours, sub sessions, warm and cold, terminal, cleared sessions
+├── tests/                  15 tests: layouts, theme colours, sub sessions, warm and cold, terminal, cleared sessions
 └── assets/                 banner, screenshots, hex icon
 ```
 

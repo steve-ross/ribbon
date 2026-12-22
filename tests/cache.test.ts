@@ -31,15 +31,16 @@ test('a warm cache shows Robo, the WARM chip and the minutes left, folded', asyn
   expect(await band.find({ text: ' WARM ' })).toBeDefined()
   expect(await band.find({ text: ' 42m left' })).toBeDefined()
   expect(await band.find({ key: 'card' })).toBeUndefined()
-  expect((await band.find({ key: 'cache-fold' }))?.props.label).toBe('Show')
+  expect((await band.find({ key: 'cache-fold' }))?.props.label).toBe('Show the cache card')
 
   await band.press({ key: 'cache-fold' })
   expect(await band.find({ key: 'card' })).toBeDefined()
-  expect((await band.find({ key: 'cache-fold' }))?.props.label).toBe('Hide')
+  expect(await band.find({ key: 'down-0' })).toBeDefined()
+  expect((await band.find({ key: 'cache-fold' }))?.props.label).toBe('Hide the cache card')
   await band.unmount()
 })
 
-test('a cold cache opens the card with the re-cache price, and Hide folds it to one row', async ($, on) => {
+test('a cold cache opens the card with the re-cache price, and the usage label folds it to one row', async ($, on) => {
   mock.store(on)
   mock.clock(on, { now: NOW })
   on('session.start', ($, e) => ({ cwd: e.cwd }))
@@ -87,7 +88,7 @@ test('squeezed, the folded cache stacks as a third block, then takes its own row
   await narrow.unmount()
 })
 
-test('the terminal draws the cache as text, with no drawings and no fold button', async ($, on) => {
+test('the terminal draws the cache as text, with no drawings and nothing to fold', async ($, on) => {
   mock.store(on)
   mock.clock(on, { now: NOW })
   on('session.start', ($, e) => ({ cwd: e.cwd }))
@@ -145,7 +146,7 @@ test('a cleared session drops the cache until the next reply', async ($, on) => 
   await band.unmount()
 })
 
-test('on one row the cache and its button wrap together, so neither runs past the edge', async ($, on) => {
+test('on one row the folded cache wraps as one, so it never runs past the edge', async ($, on) => {
   mock.store(on)
   mock.clock(on, { now: NOW })
   on('session.start', ($, e) => ({ cwd: e.cwd }))
@@ -158,7 +159,7 @@ test('on one row the cache and its button wrap together, so neither runs past th
   expect((await band.find({ key: 'row' }))?.props.flexWrap).toBe('wrap')
   const tail = JSON.stringify(await band.find({ key: 'tail' }))
   expect(tail).toContain(' 42m left')
-  expect(tail).toContain('cache-fold')
+  expect(tail).toContain(' WARM ')
   await band.unmount()
 })
 

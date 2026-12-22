@@ -280,10 +280,10 @@ export const register: Register = on => {
     const { Box, Button, Text } = ui
     // Robo and the working dots move where the surface can run them, and hold still elsewhere or if one ever fails there.
     const Client = 'Client' in ui && !clientFailed ? ui.Client : null
-    // The terminal keeps to one row of text: no Robo, no card, no fold button.
+    // The terminal keeps to one row of text: no Robo, no card, nothing to fold.
     const isApp = e.surface !== 'terminal'
     // The app's chat column is narrow whatever the screen, so the row is set in its small type.
-    const size = isApp ? 'caption' : undefined
+    const size = isApp ? 'footnote' : undefined
     // A label shaped as a segment of the prompt: each end rounded or an arrow, pointing out.
     const end = (side: 'left' | 'right', widths: number[], fill: string) => (
       <Box key={side} flexDirection="column" flexShrink={0} alignItems={side === 'left' ? 'flex-end' : 'flex-start'}>
@@ -295,6 +295,13 @@ export const register: Register = on => {
         {end('left', left, fill)}
         <Box flexShrink={0} alignItems="center" backgroundColor={fill}><Text size={size} color={PILL.ink} bold>{word}</Text></Box>
         {end('right', right, fill)}
+      </Box>
+    )
+    // A label that opens what is under it: its arrow points on when folded, and down when open.
+    const flag = (word: string, fill: string, isDown: boolean) => (
+      <Box key={`flag-${word}`} flexDirection="column" flexShrink={0} alignItems="center">
+        {segment(word, fill, ROUND, isDown ? ROUND : ARROW)}
+        {isDown ? DOWN.map((w, i) => <Box key={`down-${i}`} width={w} height={DOWN_H} backgroundColor={fill} />) : null}
       </Box>
     )
     const list = await read($, windows)
@@ -330,7 +337,7 @@ export const register: Register = on => {
     const wide = (w: Window, i: number) => {
       const p = parts(w)
       return (
-        <Box key={`w-${i}`} flexDirection="row" flexShrink={0} marginRight={2}>
+        <Box key={`w-${i}`} flexDirection="row" flexShrink={0} height={1} alignItems="center" marginRight={2}>
           <Text size={size} color={MUTED} bold>{p.name} </Text>
           <Text size={size} color={p.col}>{p.d.on}</Text>
           <Text size={size} color={EMPTY}>{p.d.off}</Text>
@@ -359,9 +366,19 @@ export const register: Register = on => {
       )
     }
 
+    // The cache card folds under the usage label once there is a cache to show.
+    const mode = view?.mode
+    const stored = await read($, fold)
+    const open = isApp && mode !== undefined && (stored && stored.mode === mode ? stored.open : mode === 'cold')
+    const toggle = async () => {
+      if (mode) await update($, fold, f => ({ mode, open: !(f && f.mode === mode ? f.open : mode === 'cold') }))
+    }
+    const usageFlag = flag('USAGE', PILL.usage, open)
     const label = (
       <Box key="label" flexShrink={0} marginRight={isWide ? 0.5 : 3}>
-        {isApp ? segment('USAGE', PILL.usage, ROUND, ARROW) : <Text color={TEXT} bold>USAGE</Text>}
+        {!isApp ? <Text color={TEXT} bold>USAGE</Text> : mode
+          ? <Button key="cache-fold" plain label={`${open ? 'Hide' : 'Show'} the cache card`} onPress={toggle}>{usageFlag}</Button>
+          : usageFlag}
       </Box>
     )
     const usage = list.length > 0
@@ -402,12 +419,7 @@ export const register: Register = on => {
       <Box key="sessions" flexDirection="row" flexWrap="wrap" alignItems="flex-start" columnGap={2} paddingX={1}>
         {press('subs-fold', `${verb} sub sessions`, (
           <Box flexDirection="row" flexShrink={0} alignItems="flex-start">
-            {isApp ? (
-              <Box key="subs-label" flexDirection="column" flexShrink={0} alignItems="center">
-                {segment('SUB SESSIONS', PILL.sessions, ROUND, isListed ? ROUND : ARROW)}
-                {isListed ? DOWN.map((w, i) => <Box key={`down-${i}`} width={w} height={DOWN_H} backgroundColor={PILL.sessions} />) : null}
-              </Box>
-            ) : <Text color={TEXT} bold>SUB SESSIONS</Text>}
+            {isApp ? flag('SUB SESSIONS', PILL.sessions, isListed) : <Text color={TEXT} bold>SUB SESSIONS</Text>}
             <Box height={1} alignItems="center"><Text size={size} color={MUTED}>{` ${s.total}${counts.length === 0 ? ' · all idle' : ''}`}</Text></Box>
           </Box>
         ))}
@@ -448,7 +460,7 @@ export const register: Register = on => {
     ) : tally
 
     // Before the first reply there is no cache to show: today's band, as it was.
-    if (!view) {
+    if (!view || !mode) {
       return (
         <Box flexDirection="column">
           <Box flexDirection="row" flexWrap="wrap" paddingX={1}>
@@ -460,14 +472,9 @@ export const register: Register = on => {
       )
     }
 
-    const mode = view.mode
     const cold = mode === 'cold'
     const hue = HUE[mode]
     const mine = mineModel(view)
-    const stored = await read($, fold)
-    const open = isApp && (stored && stored.mode === mode ? stored.open : cold)
-    const toggle = () =>
-      update($, fold, f => ({ mode, open: !(f && f.mode === mode ? f.open : mode === 'cold') }))
 
     // The app rounds a bordered box; on the terminal a border would cost two rows, so the chip is text.
     const chip = (word: string) => isApp ? (
@@ -499,32 +506,21 @@ export const register: Register = on => {
         ]
       : [<Text size={size} key="left" color={hue} bold>{` ${Math.max(0, TTL_MIN - view.idleMin)}m left`}</Text>]
 
-    const button = isApp ? (
-      <Box key="fold" flexShrink={0} alignItems="flex-start">
-        <Button key="cache-fold" label={open ? 'Hide' : 'Show'} onPress={toggle} />
-      </Box>
-    ) : null
-    const grow = <Box key="grow" flexGrow={1} />
-
-    // The cache and its fold button travel as one tail. Desktop text runs wider
-    // than the columns count, so the row wraps: when the tail does not fit beside
-    // the usage bars it drops to a line of its own instead of running past the edge.
+    // The folded cache travels as one tail. Desktop text runs wider than the
+    // columns count, so the row wraps: when the tail does not fit beside the
+    // usage bars it drops to a line of its own instead of running past the edge.
     let rows
     if (kind === 'wide') {
       rows = (
-        <Box key="row" flexDirection="row" flexWrap="wrap" paddingX={1} alignItems="center">
+        <Box key="row" flexDirection="row" flexWrap="wrap" paddingX={1} alignItems={open ? 'flex-start' : 'center'}>
           {label}
           {usage}
-          <Box key="tail" flexDirection="row" flexGrow={1} flexShrink={0} alignItems="center">
-            {open ? null : (
-              <Box key="inline" flexDirection="row" flexShrink={0} alignItems="center">
-                {badge}
-                {summary}
-              </Box>
-            )}
-            {grow}
-            {button}
-          </Box>
+          {open ? null : (
+            <Box key="tail" flexDirection="row" flexShrink={0} alignItems="center">
+              {badge}
+              {summary}
+            </Box>
+          )}
         </Box>
       )
     } else if (kind === 'stacked') {
@@ -533,22 +529,18 @@ export const register: Register = on => {
         <Box key="row" flexDirection="row" flexWrap="wrap" paddingX={1}>
           {label}
           {usage}
-          <Box key="tail" flexDirection="row" flexGrow={1} flexShrink={0}>
-            {open ? null : (
-              <Box key="block" flexDirection="column" flexShrink={0} marginRight={2}>
-                <Box flexDirection="row" alignItems="center">{badge}</Box>
-                <Text color={hue} bold>{cold ? `${view.idle} idle` : `${Math.max(0, TTL_MIN - view.idleMin)}m left`}</Text>
-                {mine ? (
-                  <Box flexDirection="row">
-                    <Text color={TEXT} bold>{usd(costOf(mine, mode, view.tokens))}</Text>
-                    <Text color={MUTED}> next</Text>
-                  </Box>
-                ) : null}
-              </Box>
-            )}
-            {grow}
-            {button}
-          </Box>
+          {open ? null : (
+            <Box key="block" flexDirection="column" flexShrink={0} marginRight={2}>
+              <Box flexDirection="row" alignItems="center">{badge}</Box>
+              <Text color={hue} bold>{cold ? `${view.idle} idle` : `${Math.max(0, TTL_MIN - view.idleMin)}m left`}</Text>
+              {mine ? (
+                <Box flexDirection="row">
+                  <Text color={TEXT} bold>{usd(costOf(mine, mode, view.tokens))}</Text>
+                  <Text color={MUTED}> next</Text>
+                </Box>
+              ) : null}
+            </Box>
+          )}
         </Box>
       )
     } else {
@@ -561,8 +553,6 @@ export const register: Register = on => {
         <Box key="cache" flexDirection="row" paddingX={1} alignItems="center">
           {badge}
           {summary}
-          {grow}
-          {button}
         </Box>,
       ]
     }
@@ -650,8 +640,9 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column">
         {rows}
-        {sessions}
         {card}
+        {sessions && isApp && !open ? <Box key="gap" height={0.3} /> : null}
+        {sessions}
       </Box>
     )
   })

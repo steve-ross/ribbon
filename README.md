@@ -69,7 +69,7 @@ After your first reply, the band also tracks the prompt cache. The cache keeps y
 - **WARM** (red): the cache is live. It shows the minutes left and what your next message costs.
 - **COLD** (blue): the hour has passed. Your next message re-sends the whole chat, so it costs more. It shows the price first.
 
-Click **Show** to open the cache card, and **Hide** to fold it. Warm starts folded. Cold starts open, so you see the price before you send.
+Click the **USAGE** label to open the cache card (its arrow turns down), and again to fold it. Warm starts folded. Cold starts open, so you see the price before you send.
 
 The card shows how long you've been idle, how many tokens are in the cache, and what the next message costs on each model. Your model is marked **YOU**. See [Up close](#up-close) below.
 
@@ -138,7 +138,7 @@ claude plugin test ./ribbon
 
 ## Up close
 
-Click **Show** and the band opens into the cache card.
+Click **USAGE** and the band opens into the cache card.
 
 **Warm.** The cache is live. Your next message is cheap.
 

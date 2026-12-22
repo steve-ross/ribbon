@@ -337,7 +337,7 @@ export const register: Register = on => {
     const wide = (w: Window, i: number) => {
       const p = parts(w)
       return (
-        <Box key={`w-${i}`} flexDirection="row" flexShrink={0} height={1} alignItems="center" marginRight={2}>
+        <Box key={`w-${i}`} flexDirection="row" flexShrink={0} height={1} alignItems="center" marginRight={1}>
           <Text size={size} color={MUTED} bold>{p.name} </Text>
           <Text size={size} color={p.col}>{p.d.on}</Text>
           <Text size={size} color={EMPTY}>{p.d.off}</Text>
@@ -504,7 +504,7 @@ export const register: Register = on => {
           mine && !isShort ? <Text size={size} key="dot" color={MUTED}> · </Text> : null,
           mine ? <Text size={size} key="cost" color={TEXT} bold>{`${isShort ? ' ' : ''}${usd(costOf(mine, mode, view.tokens))}`}</Text> : null,
         ]
-      : [<Text size={size} key="left" color={hue} bold>{` ${Math.max(0, TTL_MIN - view.idleMin)}m left`}</Text>]
+      : [<Text size={size} key="left" color={hue} bold>{` ${Math.max(0, TTL_MIN - view.idleMin)}m${isWide ? '' : ' left'}`}</Text>]
 
     // The folded cache travels as one tail. Desktop text runs wider than the
     // columns count, so the row wraps: when the tail does not fit beside the

@@ -29,7 +29,7 @@ test('a warm cache shows Robo, the WARM chip and the minutes left, folded', asyn
   const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
   expect(await band.find({ key: 'robo' })).toBeDefined()
   expect(await band.find({ text: ' WARM ' })).toBeDefined()
-  expect(await band.find({ text: ' 42m left' })).toBeDefined()
+  expect(await band.find({ text: ' 42m' })).toBeDefined()
   expect(await band.find({ key: 'card' })).toBeUndefined()
   expect((await band.find({ key: 'cache-fold' }))?.props.label).toBe('Show the cache card')
 
@@ -158,7 +158,7 @@ test('on one row the folded cache wraps as one, so it never runs past the edge',
   const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
   expect((await band.find({ key: 'row' }))?.props.flexWrap).toBe('wrap')
   const tail = JSON.stringify(await band.find({ key: 'tail' }))
-  expect(tail).toContain(' 42m left')
+  expect(tail).toContain(' 42m')
   expect(tail).toContain(' WARM ')
   await band.unmount()
 })

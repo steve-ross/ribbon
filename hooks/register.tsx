@@ -271,6 +271,12 @@ const sizes = async ($: EngineInterface) => {
   }
 }
 
+/** The window and the auto-compact point alone, for a setting changed since the last reply. */
+const remeasure = async ($: EngineInterface): Promise<void> => {
+  const u = await sizes($)
+  if (u.hasBreakdown) await update($, cache, c => (c ? { ...c, limit: u.limit, compactAt: u.compactAt } : c))
+}
+
 /** Fresh context figures from the engine onto the cache facts, when it has them. */
 const measure = async ($: EngineInterface, lastAt: number | null, model: string | null): Promise<void> => {
   const u = await sizes($)
@@ -493,6 +499,8 @@ export const register: Register = on => {
     const open = isApp && mode !== undefined && (stored && stored.mode === mode ? stored.open : mode === 'cold')
     const toggle = async () => {
       if (mode) await slideTo($, 'card', !open, Client !== null && (!open || isWide), () => update($, fold, () => ({ mode, open: !open })))
+      // The app's auto-compact setting may have moved since the last reply; the card shows it as it now is.
+      if (mode && !open) await remeasure($)
     }
     const sliding = isApp ? await read($, slide) : {}
     // While a view slides it floats in a row as tall as the strip beside it; at rest it stands in the row itself.

@@ -375,3 +375,23 @@ test('a new size brings the real window with it, not the model limit alone', asy
   expect(JSON.stringify(await band.find({ key: 'card' }))).toContain('25% of 400k tokens')
   await band.unmount()
 })
+
+test('opening the card reads the window again, so a changed auto-compact setting shows at once', async ($, on) => {
+  mock.store(on)
+  mock.clock(on, { now: NOW })
+  on('session.start', ($, e) => ({ cwd: e.cwd }))
+  let breakdown = { rawMaxTokens: 400000, isAutoCompactEnabled: true, autoCompactThreshold: 367000 }
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1000000, breakdown }, rateLimits: WINDOWS } }))
+  on('classic.SessionStart', () => ({}))
+  await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
+  await $.classic.SessionStart({ source: 'resume', seconds_since_last_response: WARM_IDLE, context_tokens: 200000, model: 'claude-fable-5-2' })
+
+  const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
+  expect(await band.find({ text: ' compacts soon' })).toBeUndefined()
+  breakdown = { rawMaxTokens: 250000, isAutoCompactEnabled: true, autoCompactThreshold: 217000 }
+  await band.press({ key: 'cache-fold' })
+  const card = JSON.stringify(await band.find({ key: 'card' }))
+  expect(card).toContain('80% of 250k tokens')
+  expect(card).toContain('auto-compacts at 217k')
+  await band.unmount()
+})

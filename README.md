@@ -60,6 +60,15 @@ In a Claude Code terminal session, type:
 2. Pick the **user** scope with Enter.
 3. Start a new session.
 
+### Update it
+
+```
+claude plugin marketplace update steve-ross
+claude plugin update ribbon@steve-ross
+```
+
+No restart needed, whatever the update command says: in the desktop app an open session picks up the new version on its next turn. If one doesn't, type `/reload-plugins` in it.
+
 ## What you see
 
 ### Usage left
@@ -81,6 +90,8 @@ Click the **USAGE** label to open the cache card (its arrow turns down), and aga
 The card shows how long you've been idle, how many tokens are in the cache, and what the next message costs on each model. Your model is marked **YOU**. See [Up close](#up-close) below.
 
 Past 80% of the point where the session compacts by itself, the band says **compacts soon** and the card adds a **/compact now** button. It puts `/compact` and a short keep-this instruction in the message box for you to edit and send; it never sends it. After a compaction the band says how long ago it was.
+
+The window is the one your session runs in, so it follows the app's **Auto-compact at** setting. After you change that, open the card to see the new figures; a card that is already open catches up with the next reply.
 
 ### The robot
 
@@ -152,7 +163,7 @@ ribbon/
 │   ├── dot.tsx             the blinking dot of a session at work
 │   └── cache-art.ts        the cache's figures, the robot's shape and poses, the price table
 ├── types/index.d.ts        the shape of what the band remembers
-├── tests/                  29 tests: layouts, theme colours, sub sessions, warm and cold, prices, terminal, cleared sessions, compacting
+├── tests/                  30 tests: layouts, theme colours, sub sessions, warm and cold, prices, terminal, cleared sessions, compacting
 └── assets/                 banner, pictures, hex icon
 ```
 

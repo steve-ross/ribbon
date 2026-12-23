@@ -35,7 +35,8 @@ test('a warm cache shows Robo, the WARM chip and the minutes left, folded', asyn
 
   await band.press({ key: 'cache-fold' })
   expect(await band.find({ key: 'card' })).toBeDefined()
-  expect(await band.find({ key: 'down-0' })).toBeDefined()
+  await band.advance(300)
+  expect((await band.find({ key: 'way', in: 'arrow-card' }))?.props.width).toBe('50%')
   expect((await band.find({ key: 'cache-fold' }))?.props.label).toBe('Hide the cache card')
   await band.unmount()
 })

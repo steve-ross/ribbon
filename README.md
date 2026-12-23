@@ -100,7 +100,7 @@ If you run one main session that hands work to others, its band keeps track of t
 
 - **Nothing to set up.** A session becomes a main session when others sit under it in the sidebar, such as ones Claude started from it. Sessions with none under them don't show the row.
 - **SUB SESSIONS** shows how many there are, and how many need you, failed, are working or are unread.
-- **Click the label** to list them by title. Its arrow turns down, and the ones that want you come first. It lists up to 10, and says how many more are in the sidebar.
+- **Click the label** to list them by title. Its arrow slides round the end of the label to point down, and the ones that want you come first. It lists up to 10, and says how many more are in the sidebar.
 - **Sessions under a sub session** are indented below it and included in the counts. If one of them needs you, its whole branch moves up the list.
 - **Click a title** to open that session.
 

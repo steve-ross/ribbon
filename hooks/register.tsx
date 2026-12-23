@@ -7,7 +7,7 @@ import {
   coldCost, costOf, familyOf, fmtIdle, kindOf, lit, mineModel, roboParts, roomOf, tok, usd,
 } from './cache-art'
 import type { CacheView, Mood } from './cache-art'
-import { ARROW, DOT, DOT_H, DOWN, DOWN_H, ROUND } from './shapes'
+import { ARROW_H, SPILL, ARROW, DOT, DOT_H, DOWN, DOWN_H, ROUND } from './shapes'
 
 // A band above the prompt on the app's own surface, in the person's theme, with
 // dot-matrix bars. Shows how much of each usage window is LEFT, 7-day first, then
@@ -133,6 +133,9 @@ const NOTE_LINES = 0.85
 const SLIDE_MAX_MS = 1500
 type Part = 'card' | 'list'
 const guards: { [part in Part]?: { cancel: () => void } } = {}
+
+/** What a press on each label's moving arrow does: the same as on the label under it. */
+const presses: { [part in Part]?: () => Promise<void> } = {}
 
 const settle = async ($: EngineInterface, part: Part): Promise<void> => {
   guards[part]?.cancel()
@@ -262,6 +265,8 @@ export const register: Register = on => {
   })
 
   on('ui.message', async ($, e, next) => {
+    const pressed = e.element === 'arrow-card' ? presses.card : e.element === 'arrow-list' ? presses.list : undefined
+    if (pressed) await pressed()
     const part = e.element === 'grow-card' ? 'card' : e.element === 'grow-list' ? 'list' : null
     const slid = (e.data as { slid?: unknown } | null)?.slid
     // A message about a slide since turned round is old news.
@@ -365,6 +370,15 @@ export const register: Register = on => {
         {isDown ? DOWN.map((w, i) => <Box key={`down-${i}`} width={w} height={DOWN_H} backgroundColor={fill} />) : null}
       </Box>
     )
+    // Where the arrow can move it lies over the label, and rides from its side to under it.
+    const opener = (part: Part, word: string, fill: string, isDown: boolean, wrap: (child: RenderElement) => RenderElement) => Client ? (
+      <Box key={`opener-${part}`} position="relative" flexDirection="column" flexShrink={0} alignItems="flex-start">
+        {wrap(segment(word, fill, ROUND, ARROW))}
+        <Box key={`over-${part}`} position="absolute" top={0} left={0} right={-SPILL} height={1 + ARROW_H}>
+          <Client key={`arrow-${part}`} module="./arrow.tsx" props={{ isDown, fill }} width="100%" height="100%" />
+        </Box>
+      </Box>
+    ) : wrap(flag(word, fill, isDown))
     const list = await read($, windows)
     const now = await $.clock.now()
     const view = viewOf(await read($, cache), now)
@@ -440,17 +454,20 @@ export const register: Register = on => {
       const phase = sliding[part]
       return (
         <Box key={`${part}-room`} position="relative" flexDirection="row" alignItems="flex-start" {...(phase ? { overflow: 'hidden' as const } : {})}>
-          {Client ? <Client key={`grow-${part}`} module="./grow.tsx" props={{ phase: phase ?? 'rest', lines, isExact }} /> : null}
-          <Box key={`${part}-view`} flexDirection="column" minWidth={0} {...(phase ? { position: 'absolute' as const, top: 0, left: 0, right: 0 } : { flexGrow: 1 })}>{child}</Box>
+          {Client ? <Client key={`grow-${part}`} module="./grow.tsx" props={{ phase: phase ?? 'rest', lines: lines + ARROW_H, isExact }} /> : null}
+          <Box key={`${part}-view`} flexDirection="column" minWidth={0} {...(phase ? { position: 'absolute' as const, top: 0, left: 0, right: 0 } : { flexGrow: 1 })}>
+            {Client ? <Box key={`${part}-arrow-room`} height={ARROW_H} flexShrink={0} /> : null}
+            {child}
+          </Box>
         </Box>
       )
     }
-    const usageFlag = flag('USAGE', PILL.usage, open)
+    presses.card = toggle
     const label = (
       <Box key="label" flexShrink={0} marginRight={isWide ? 0.5 : 3}>
         {!isApp ? <Text color={TEXT} bold>USAGE</Text> : mode
-          ? <Button key="cache-fold" plain label={`${open ? 'Hide' : 'Show'} the cache card`} onPress={toggle}>{usageFlag}</Button>
-          : usageFlag}
+          ? opener('card', 'USAGE', PILL.usage, open, child => <Button key="cache-fold" plain label={`${open ? 'Hide' : 'Show'} the cache card`} onPress={toggle}>{child}</Button>)
+          : segment('USAGE', PILL.usage, ROUND, ARROW)}
       </Box>
     )
     const usage = list.length > 0
@@ -468,6 +485,7 @@ export const register: Register = on => {
       await slideTo($, 'list', !isListed, Client !== null, () => update($, subsOpen, () => !isListed))
       if (!isListed) await countSubs($)
     }
+    presses.list = toggleList
     const dot = (key: string, state: string) => {
       const color = STATES.find(x => x.state === state)?.color ?? MUTED
       return (
@@ -489,12 +507,12 @@ export const register: Register = on => {
     const verb = isListed ? 'Hide' : 'Show'
     const tally = s && s.total > 0 ? (
       <Box key="sessions" flexDirection="row" flexWrap="wrap" alignItems="flex-start" columnGap={2} paddingX={1}>
-        {press('subs-fold', `${verb} sub sessions`, (
-          <Box flexDirection="row" flexShrink={0} alignItems="flex-start">
-            {isApp ? flag('SUB SESSIONS', PILL.sessions, isListed) : <Text color={TEXT} bold>SUB SESSIONS</Text>}
-            <Box height={1} alignItems="center"><Text size={size} color={MUTED}>{` ${s.total}${counts.length === 0 ? ' · all idle' : ''}`}</Text></Box>
-          </Box>
-        ))}
+        <Box key="subs-label" flexDirection="row" flexShrink={0} alignItems="flex-start" gap={0}>
+          {!isApp ? <Text color={TEXT} bold>SUB SESSIONS</Text> : kids.length > 0
+            ? opener('list', 'SUB SESSIONS', PILL.sessions, isListed, child => press('subs-fold', `${verb} sub sessions`, child))
+            : segment('SUB SESSIONS', PILL.sessions, ROUND, ARROW)}
+          {press('subs-fold-total', `${verb} sub sessions, ${s.total} in all`, <Box height={1} alignItems="center"><Text size={size} color={MUTED}>{` ${s.total}${counts.length === 0 ? ' · all idle' : ''}`}</Text></Box>)}
+        </Box>
         {counts.map(({ n, state, word, many, color }) => {
           const text = `${n} ${n > 1 && many ? many : word}`
           return (
@@ -717,7 +735,7 @@ export const register: Register = on => {
       <Box flexDirection="column">
         {rows}
         {card ? roomFor('card', CARD_LINES[kind] - (cold ? NOTE_LINES : 0), isWide, card) : null}
-        {sessions && isApp && !open ? <Box key="gap" height={0.3} /> : null}
+        {sessions && isApp ? <Box key="gap" height={0.3} /> : null}
         {sessions}
       </Box>
     )

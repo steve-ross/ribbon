@@ -2,6 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import { GROW_MS, GROW_STEPS, OPEN, SHUT, pace } from '../hooks/grow'
+import { ARROW, ARROW_H, SPILL, endStrips, pointerStrips } from '../hooks/shapes'
 
 const NOW = Date.parse('2098-12-31T22:00:00Z')
 const PROPS = { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 12, bodyColumns: 80, scroll: { offset: 0, bodyRows: 12 }, view: {} } as const
@@ -35,11 +36,13 @@ test('a click lists the sub sessions, those that want you first, and a click on 
   const titles = async () => (await band.findAll({ type: 'Button' })).map(b => String(b.props.key)).filter(k => /^sub-/.test(k))
   expect(await titles()).toEqual([])
 
-  expect(await band.find({ key: 'down-0' })).toBeUndefined()
+  const arrowAt = async () => (await band.find({ key: 'way', in: 'arrow-list' }))?.props.width
+  expect(await arrowAt()).toBe('100%')
 
   await band.press({ key: 'subs-fold' })
   expect(await titles()).toEqual(['sub-c', 'sub-b', 'sub-a'])
-  expect(await band.find({ key: 'down-0' })).toBeDefined()
+  await band.advance(300)
+  expect(await arrowAt()).toBe('50%')
   await band.press({ key: 'sub-c' })
   expect(ran).toEqual([['open', link('c')]])
   expect(shown).toEqual([])
@@ -179,4 +182,35 @@ test('opening lands softly, and closing ends without a creep', () => {
   expect(down[0]!).toBeLessThan(Math.max(...down) / 2)
   // On a card of about 125 pixels, more than four of them in the last frame.
   expect(down.at(-1)! * 125).toBeGreaterThan(4)
+})
+
+test('a press on the arrow itself opens the list too', async ($, on) => {
+  const { clock } = app(on, [kid('a', 'idle')])
+  await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
+  await clock.advance(1)
+  const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
+  await band.pointer({ in: 'arrow-list', type: 'down', x: 1, y: 0 })
+  expect(await band.find({ key: 'list-room' })).toBeDefined()
+  await band.unmount()
+})
+
+test('the arrow leaves the side of the label, rounds its end, and stops under the middle', () => {
+  const tip = (at: number) => {
+    const { reach, strips } = pointerStrips(at, 16)
+    return { reach, right: Math.min(...strips.map(s => s.right)), low: Math.max(...strips.map(s => s.y + s.h)) }
+  }
+  expect(pointerStrips(0, 16).strips).toEqual([])
+  expect(endStrips(0).map(s => s.w)).toEqual(ARROW)
+  const ways = Array.from({ length: 40 }, (_, i) => tip((i + 1) / 40))
+  for (let i = 1; i < ways.length; i++) {
+    expect(ways[i]!.reach).toBeLessThanOrEqual(ways[i - 1]!.reach)
+    expect(ways[i]!.low).toBeGreaterThanOrEqual(ways[i - 1]!.low - 0.051)
+    // Never past the room it is drawn in.
+    expect(ways[i]!.right).toBeGreaterThan(-SPILL)
+    expect(Number.isInteger(ways[i]!.reach)).toBe(true)
+    expect(ways[i]!.low).toBeLessThan(1 + ARROW_H + 0.051)
+  }
+  const last = pointerStrips(1, 16)
+  expect(last.reach).toBe(50)
+  for (const s of last.strips) expect(Math.abs(s.right + s.w / 2)).toBeLessThan(0.001)
 })

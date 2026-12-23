@@ -45,6 +45,7 @@ test('a click lists the sub sessions, those that want you first, and a click on 
   expect(shown).toEqual([])
 
   await band.press({ key: 'subs-fold' })
+  await band.advance(300)
   expect(await titles()).toEqual([])
   await band.unmount()
 })
@@ -107,7 +108,7 @@ test('a session under a sub session is listed under it, and brings its branch up
   await band.unmount()
 })
 
-test('both views slide open, shut in one step, and open at once with less motion', async ($, on) => {
+test('both views slide open and shut from the press, and turn at once with less motion', async ($, on) => {
   const { clock } = app(on, [kid('a', 'idle'), kid('b', 'idle')])
   on('classic.SessionStart', () => ({}))
   await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
@@ -129,15 +130,25 @@ test('both views slide open, shut in one step, and open at once with less motion
     for (let i = 1; i < up.length; i++) expect(up[i]!).toBeGreaterThan(up[i - 1]!)
     await band.advance(GROW_MS * 2)
     expect(await floats()).toBe(false)
-    expect(await strip()).toBe(0)
+    const full = await strip()
+    expect(full).toBeGreaterThan(up.at(-1)!)
 
-    // Shut in one step, at rest or halfway open.
+    // Shutting starts from full height at the press, with no redraw to wait for.
     await band.press({ key: button })
+    expect(await floats()).toBe(true)
+    const down = [full, ...(await run(5))]
+    for (let i = 1; i < down.length; i++) expect(down[i]!).toBeLessThan(down[i - 1]!)
+    // Halfway, a click turns it round.
+    await band.press({ key: button })
+    expect((await run(1))[0]!).toBeGreaterThan(down.at(-1)!)
+    await band.advance(GROW_MS * GROW_STEPS)
+    expect(await floats()).toBe(false)
+
+    await band.press({ key: button })
+    expect(await band.findAll({ key: 'robo' })).toHaveLength(1)
+    await band.advance(GROW_MS * (GROW_STEPS + 1))
     expect(await band.find({ key: `${part}-room` })).toBeUndefined()
-    await band.press({ key: button })
-    await run(5)
-    await band.press({ key: button })
-    expect(await band.find({ key: `${part}-room` })).toBeUndefined()
+    expect(await band.findAll({ key: 'robo' })).toHaveLength(1)
   }
 
   // A moving part that goes quiet never leaves a view half open.

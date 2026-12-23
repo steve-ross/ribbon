@@ -57,6 +57,7 @@ test('a cold cache opens the card with the re-cache price, and the usage label f
   expect(card?.props.flexWrap).toBe('wrap')
 
   await band.press({ key: 'cache-fold' })
+  await band.advance(300)
   expect(await band.find({ key: 'card' })).toBeUndefined()
   // One row has room for the price alone; the idle time is on the card.
   expect(await band.find({ text: '3d 9h' })).toBeUndefined()

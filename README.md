@@ -115,9 +115,9 @@ The dots work like the app's sidebar, in your theme's colours:
 
 **How it works.** After each reply and once a minute, the band asks the desktop app for your sessions and keeps the ones under this one, at any depth. It looks at the 60 most recent sessions plus any linked ones, and skips archived ones. It uses only their titles, states and links, never what was said in them, and no model is called.
 
-### Opens smoothly
+### Opens and closes smoothly
 
-In the desktop app the cache card and the session list slide open in about a fifth of a second, and close at once. If you've asked for reduced motion, they open at once too.
+In the desktop app the cache card and the session list slide open and shut in about a fifth of a second. If you've asked for reduced motion, they switch at once.
 
 ### Fits any width
 

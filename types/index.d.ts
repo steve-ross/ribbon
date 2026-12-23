@@ -17,8 +17,8 @@ export type SubSession = { id: string; title: string; state: string; link: strin
 /** Every session under this one in the desktop app, at any depth, counted by state and listed as a tree, the branches that want the person first. */
 export type SubSessions = { total: number; working: number; waiting: number; unread: number; failed: number; list: SubSession[] }
 
-/** Which views are sliding open. A view at rest has no entry. */
-export type Slide = { card?: 'open'; list?: 'open' }
+/** Which way each view is sliding. A view at rest has no entry. */
+export type Slide = { card?: 'open' | 'shut'; list?: 'open' | 'shut' }
 
 declare module 'claude-code' {
   interface PluginState {

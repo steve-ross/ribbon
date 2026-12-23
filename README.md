@@ -80,6 +80,12 @@ The card shows how long you've been idle, how many tokens are in the cache, and 
 
 In the desktop app he walks on the spot while Claude works, blinks now and then while the cache is warm, and sleeps in his nightcap once it is cold. He holds still while the window is in the background, and if you've asked for reduced motion.
 
+<p align="center">
+  <img src="assets/robo-moves.gif" alt="The robot three times: walking on the spot, standing and blinking, and asleep in his nightcap, breathing slowly" width="60%">
+</p>
+
+Left to right: working, warm, cold. His colours here are picked for the picture. In the app they come from your theme.
+
 ### Main sessions
 
 If you run one main session that hands work to others, its band keeps track of them. This is for the desktop app.

@@ -86,3 +86,60 @@ test('a working session pulses, one that wants you holds a steady blue, an idle 
   expect(await pulse()).toBe('"warning"')
   await band.unmount()
 })
+
+test('a session under a sub session is listed under it, and brings its branch up when it wants you', async ($, on) => {
+  const { clock } = app(on, [
+    kid('a', 'working'), kid('b', 'idle'), kid('b1', 'needs_input', { nestedUnder: 'b' }), kid('b2', 'idle', { nestedUnder: 'b1' }),
+    kid('other', 'failed', { nestedUnder: 'someone' }), kid('x', 'idle', { nestedUnder: 'y' }), kid('y', 'idle', { nestedUnder: 'x' }),
+  ])
+  await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
+  await clock.advance(1)
+  const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
+  await band.press({ key: 'subs-fold' })
+  const keys = (await band.findAll({ type: 'Button' })).map(b => String(b.props.key)).filter(k => /^sub-/.test(k))
+  expect(keys).toEqual(['sub-b', 'sub-b1', 'sub-b2', 'sub-a'])
+  expect(await band.find({ key: 'nest-b' })).toBeUndefined()
+  expect((await band.find({ key: 'nest-b1' }))?.props.width).toBe(2)
+  expect((await band.find({ key: 'nest-b2' }))?.props.width).toBe(4)
+  expect(JSON.stringify(await band.drawn())).toContain(' 4')
+  await band.unmount()
+})
+
+test('both views slide open and shut, and turn at once with less motion', async ($, on) => {
+  const { clock } = app(on, [kid('a', 'idle'), kid('b', 'idle')])
+  on('classic.SessionStart', () => ({}))
+  await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
+  await $.classic.SessionStart({ source: 'resume', seconds_since_last_response: 60, context_tokens: 770000, model: 'claude-opus-5-5' })
+  await clock.advance(1)
+  const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
+  await band.advance(100)
+  for (const [button, room] of [['subs-fold', 'list-room'], ['cache-fold', 'card-room']] as const) {
+    const height = async () => (await band.find({ key: room }))?.props.height as number | undefined
+    await band.press({ key: button })
+    const heights = [await height()]
+    for (let i = 0; i < 4; i++) { await clock.advance(35); heights.push(await height()) }
+    for (let i = 1; i < heights.length; i++) expect(heights[i]!).toBeGreaterThan(heights[i - 1]!)
+    await clock.advance(35)
+    expect(await band.find({ key: room })).toBeDefined()
+    expect(await height()).toBeUndefined()
+
+    await band.press({ key: button })
+    expect(await height()).toBeDefined()
+    await clock.advance(35)
+    await band.press({ key: button })
+    await clock.advance(35 * 6)
+    expect(await band.find({ key: room })).toBeDefined()
+    expect(await height()).toBeUndefined()
+
+    await band.press({ key: button })
+    await clock.advance(35 * 6)
+    expect(await band.find({ key: room })).toBeUndefined()
+  }
+
+  await band.setMotionReduced(true)
+  await band.press({ key: 'subs-fold' })
+  expect((await band.find({ key: 'list-room' }))?.props.height).toBeUndefined()
+  await band.press({ key: 'subs-fold' })
+  expect(await band.find({ key: 'list-room' })).toBeUndefined()
+  await band.unmount()
+})

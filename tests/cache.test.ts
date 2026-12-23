@@ -42,7 +42,7 @@ test('a warm cache shows Robo, the WARM chip and the minutes left, folded', asyn
 
 test('a cold cache opens the card with the re-cache price, and the usage label folds it to one row', async ($, on) => {
   mock.store(on)
-  mock.clock(on, { now: NOW })
+  const clock = mock.clock(on, { now: NOW })
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1000000 }, rateLimits: WINDOWS } }))
   on('classic.SessionStart', () => ({}))
@@ -57,6 +57,7 @@ test('a cold cache opens the card with the re-cache price, and the usage label f
   expect(card?.props.flexWrap).toBe('wrap')
 
   await band.press({ key: 'cache-fold' })
+  await clock.advance(35 * 6)
   expect(await band.find({ key: 'card' })).toBeUndefined()
   // One row has room for the price alone; the idle time is on the card.
   expect(await band.find({ text: '3d 9h' })).toBeUndefined()

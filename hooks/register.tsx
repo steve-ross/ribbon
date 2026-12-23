@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderElement } from 'claude-code'
 
-import type { CacheFacts, Fold, SubSession, SubSessions, Window } from '../types'
+import type { CacheFacts, Fold, Slide, SubSession, SubSessions, Window } from '../types'
 import {
   MODELS, POSES, TTL_MIN, TTL_MS, WORD,
   coldCost, costOf, familyOf, fmtIdle, kindOf, lit, mineModel, roboParts, roomOf, tok, usd,
@@ -55,6 +55,9 @@ const fold = atom({ plugin: 'ribbon', key: 'fold' } as const, null as Fold | nul
 
 const subs = atom({ plugin: 'ribbon', key: 'subs' } as const, null as SubSessions | null)
 const subsOpen = atom({ plugin: 'ribbon', key: 'subsOpen' } as const, false)
+const slide = atom({ plugin: 'ribbon', key: 'slide' } as const, {} as Slide)
+/** Whether this window may animate. False until Robo says so, since a hook can't see the reduced motion setting. */
+const moves = atom({ plugin: 'ribbon', key: 'moves' } as const, false)
 
 /** How often a session that has sub sessions counts them again. */
 const SUBS_MS = 60_000
@@ -100,6 +103,60 @@ const rank = (state: string): number => {
   const i = STATES.findIndex(s => s.state === state)
   return i < 0 ? STATES.length : i
 }
+/** How deep the list indents; deeper sessions stay at this step. */
+const DEPTH_MAX = 3
+
+/** The sessions under one, as a flat tree: each followed by its own, the branch holding the most pressing one first. */
+const treeOf = (rows: SessionRow[], root: string): SubSession[] => {
+  const under = new Map<string, SessionRow[]>()
+  for (const r of rows) {
+    const parent = r.nestedUnder ?? r.startedBy
+    if (r.isArchived || !r.sessionId || !parent) continue
+    under.set(parent, [...(under.get(parent) ?? []), r])
+  }
+  const seen = new Set([root])
+  const walk = (id: string, depth: number): SubSession[] => (under.get(id) ?? [])
+    .flatMap(r => {
+      const own = r.sessionId ?? ''
+      if (seen.has(own)) return []
+      seen.add(own)
+      return [[{ id: own, title: r.title || 'Untitled', state: r.state ?? 'idle', link: r.link ?? '', depth }, ...walk(own, depth + 1)]]
+    })
+    .sort((a, b) => Math.min(...a.map(x => rank(x.state))) - Math.min(...b.map(x => rank(x.state))))
+    .flat()
+  return walk(root, 0)
+}
+
+/** The opening and closing of a view: steps, and milliseconds to a step. */
+const SLIDE_STEPS = 6
+const SLIDE_MS = 35
+const ease = (t: number): number => t * t * (3 - 2 * t)
+/** The card's height in lines by width, close enough to slide to; at rest it takes its own. */
+const CARD_LINES = { wide: 6, stacked: 10, tight: 14 }
+const slides: { card?: { cancel: () => void }; list?: { cancel: () => void } } = {}
+
+/** Opens or closes a view: `flip` turns the switch, and its room then follows a step at a time. */
+const slideTo = async ($: EngineInterface, part: 'card' | 'list', isOpening: boolean, flip: () => Promise<unknown>): Promise<void> => {
+  slides[part]?.cancel()
+  if (!(await read($, moves))) {
+    await update($, slide, s => ({ ...s, [part]: undefined }))
+    await flip()
+    return
+  }
+  const by = (isOpening ? 1 : -1) / SLIDE_STEPS
+  // A click halfway turns it round from where it is.
+  let at = ((await read($, slide))[part] ?? (isOpening ? 0 : 1)) + by
+  await update($, slide, s => ({ ...s, [part]: Math.min(1, Math.max(0, at)) }))
+  await flip()
+  const timer = $.clock.every(SLIDE_MS, async () => {
+    at += by
+    const isDone = at > 0.99 || at < 0.01
+    if (isDone) timer.cancel()
+    await update($, slide, s => ({ ...s, [part]: isDone ? undefined : at }))
+  })
+  slides[part] = timer
+}
+
 /** Most sessions the open list shows; the sidebar has the rest. */
 const LIST_MAX = 10
 
@@ -121,8 +178,8 @@ const openSession = async ($: EngineInterface, row: SubSession): Promise<void> =
 }
 
 /**
- * Counts the sessions nested under this one in the desktop app's sidebar, by
- * state. Only the app has that list: anywhere else the call fails and the band
+ * Counts the sessions under this one in the desktop app's sidebar, at any
+ * depth, by state. Only the app has that list: anywhere else the call fails and the band
  * shows no counts.
  */
 const countSubs = async ($: EngineInterface): Promise<void> => {
@@ -132,12 +189,9 @@ const countSubs = async ($: EngineInterface): Promise<void> => {
     const lists = self?.sessionId ? (await Promise.all(LISTS.map(args => listSessions($, args)))).filter(l => l !== null) : []
     if (self?.sessionId && lists.length > 0) {
       const rows = [...new Map(lists.flat().map(r => [r.sessionId, r] as const)).values()]
-      const mine = rows.filter(r => (r.nestedUnder ?? r.startedBy) === self.sessionId && !r.isArchived)
-      const list = mine
-        .map(r => ({ id: r.sessionId ?? '', title: r.title || 'Untitled', state: r.state ?? 'idle', link: r.link ?? '' }))
-        .sort((a, b) => rank(a.state) - rank(b.state))
-      const count = (state: string) => mine.filter(r => r.state === state).length
-      found = { total: mine.length, working: count('working'), waiting: count('needs_input'), unread: count('unread'), failed: count('failed'), list }
+      const list = treeOf(rows, self.sessionId)
+      const count = (state: string) => list.filter(r => r.state === state).length
+      found = { total: list.length, working: count('working'), waiting: count('needs_input'), unread: count('unread'), failed: count('failed'), list }
     }
   } catch {
     found = null
@@ -209,7 +263,18 @@ export const register: Register = on => {
     return next(e)
   })
 
+  on('ui.message', async ($, e, next) => {
+    const said = e.data as { moves?: unknown } | null
+    if (typeof said?.moves === 'boolean') {
+      const can = said.moves
+      await update($, moves, () => can)
+    }
+    return next(e)
+  })
+
   on('session.start', async ($, e, next) => {
+    // A reload halfway through would leave a view stuck half open.
+    await update($, slide, () => ({}))
     await pull($)
     $.clock.every(TICK_MS, () => $.ui.invalidate('ui.render'))
     // Counting waits for nothing and holds nothing up; only a session that has sub sessions keeps counting, and a failed count is tried again.
@@ -370,8 +435,15 @@ export const register: Register = on => {
     const stored = await read($, fold)
     const open = isApp && mode !== undefined && (stored && stored.mode === mode ? stored.open : mode === 'cold')
     const toggle = async () => {
-      if (mode) await update($, fold, f => ({ mode, open: !(f && f.mode === mode ? f.open : mode === 'cold') }))
+      if (mode) await slideTo($, 'card', !open, () => update($, fold, () => ({ mode, open: !open })))
     }
+    const sliding = isApp ? await read($, slide) : {}
+    // What a sliding view may show of itself; at rest, all of it.
+    const roomFor = (key: string, part: number | undefined, lines: number, child: RenderElement | RenderElement[]) => (
+      <Box key={key} flexDirection="column" {...(part === undefined ? {} : { height: Math.round(ease(part) * lines * 100) / 100, overflow: 'hidden' as const })}>
+        <Box flexDirection="column" flexShrink={0}>{child}</Box>
+      </Box>
+    )
     const usageFlag = flag('USAGE', PILL.usage, open)
     const label = (
       <Box key="label" flexShrink={0} marginRight={isWide ? 0.5 : 3}>
@@ -392,7 +464,7 @@ export const register: Register = on => {
     const kids = isApp ? (s?.list ?? []) : []
     const isListed = kids.length > 0 && (await read($, subsOpen))
     const toggleList = async () => {
-      await update($, subsOpen, was => !was)
+      await slideTo($, 'list', !isListed, () => update($, subsOpen, () => !isListed))
       await countSubs($)
     }
     const dot = (key: string, state: string) => {
@@ -436,10 +508,11 @@ export const register: Register = on => {
     const sessions = tally && kids.length > 0 ? (
       <Box key="subs" flexDirection="column">
         {tally}
-        {isListed ? kids.slice(0, LIST_MAX).map(row => {
+        {isListed || sliding.list !== undefined ? roomFor('list-room', sliding.list, Math.min(kids.length, LIST_MAX + 1), [...kids.slice(0, LIST_MAX).map(row => {
           const mark = STATES.find(x => x.state === row.state)
           return (
             <Box key={`subrow-${row.id}`} flexDirection="row" alignItems="center" paddingX={2}>
+              {row.depth ? <Box key={`nest-${row.id}`} flexShrink={0} width={row.depth > DEPTH_MAX ? DEPTH_MAX * 2 : row.depth * 2} justifyContent="flex-end"><Text size={size} color={MUTED}>└ </Text></Box> : null}
               {dot(row.id, row.state)}
               <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
                 <Button key={`sub-${row.id}`} plain label={`Open ${row.title}, ${mark?.word ?? 'idle'}`} onPress={() => openSession($, row)}>
@@ -451,10 +524,9 @@ export const register: Register = on => {
               </Box>
             </Box>
           )
-        }) : null}
-        {isListed && kids.length > LIST_MAX ? (
-          <Box key="subs-more" paddingX={4}><Text size={size} color={MUTED}>{`${kids.length - LIST_MAX} more in the sidebar`}</Text></Box>
-        ) : null}
+        }), ...(kids.length > LIST_MAX ? [
+          <Box key="subs-more" paddingX={4}><Text size={size} color={MUTED}>{`${kids.length - LIST_MAX} more in the sidebar`}</Text></Box>,
+        ] : [])]) : null}
       </Box>
     ) : tally
 
@@ -484,16 +556,18 @@ export const register: Register = on => {
     const mood: Mood = e.props.isWorking ? 'work' : cold ? 'sleep' : 'rest'
     const room = roomOf(mood)
     const hues = { robo: hue, cap: 'error', trim: MUTED }
-    const robo = (
+    const isCardDrawn = open || sliding.card !== undefined
+    // While the card closes he is in the row and still in the card, under a name of his own in each.
+    const roboAs = (name: 'robo-moves' | 'robo-leaving') => (
       <Box key="robo" mono position="relative" flexShrink={0} marginRight={1} width={room.w * PIX_W} height={room.h * PIX_H}>
         {Client ? (
-          <Client key="robo-moves" module="./robo.tsx" props={{ mood, hues, pixW: PIX_W, pixH: PIX_H }} width="100%" height="100%" />
+          <Client key={name} module="./robo.tsx" props={{ mood, hues, pixW: PIX_W, pixH: PIX_H }} width="100%" height="100%" />
         ) : roboParts(POSES[mood], room.top).map((r, i) => (
           <Box key={`px-${i}`} position="absolute" left={r.x * PIX_W} top={r.y * PIX_H} width={r.w * PIX_W} height={r.h * PIX_H} backgroundColor={hues[r.tone]} />
         ))}
       </Box>
     )
-    const badge = isApp ? [robo, chip(WORD[mode])] : [chip(WORD[mode])]
+    const badge = isApp ? [roboAs('robo-moves'), chip(WORD[mode])] : [chip(WORD[mode])]
 
     // Folded on one row there is room for one figure: the price where it is known. The card has both.
     const isShort = kind === 'wide' && mine !== undefined
@@ -557,7 +631,7 @@ export const register: Register = on => {
     }
 
     let card = null
-    if (open) {
+    if (isCardDrawn) {
       const minsLeft = Math.max(0, TTL_MIN - view.idleMin)
       const dotRow = (filled: number, cells: number, onColor: string, offColor: string) => (
         <Box flexDirection="row">
@@ -578,7 +652,7 @@ export const register: Register = on => {
             {kind === 'tight' ? null : chip(WORD[mode])}
           </Box>
           <Box flexDirection="row" alignItems="center">
-            {kind === 'tight' ? null : robo}
+            {kind === 'tight' ? null : roboAs(open ? 'robo-moves' : 'robo-leaving')}
             <Text size="title" color={TEXT} bold>{view.idle}</Text>
           </Box>
           {cold
@@ -641,8 +715,8 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column">
         {rows}
-        {card}
-        {sessions && isApp && !open ? <Box key="gap" height={0.3} /> : null}
+        {card ? roomFor('card-room', sliding.card, CARD_LINES[kind], card) : null}
+        {sessions && isApp && !isCardDrawn ? <Box key="gap" height={0.3} /> : null}
         {sessions}
       </Box>
     )

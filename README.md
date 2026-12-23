@@ -95,12 +95,13 @@ Left to right: working, warm, cold. His colours here are picked for the picture.
 If you run one main session that hands work to others, its band keeps track of them. This is for the desktop app.
 
 <p align="center">
-  <img src="assets/main-session.png" alt="A main session's band with SUB SESSIONS open: six sessions listed, one needs you, one unread, two working, two idle" width="100%">
+  <img src="assets/main-session.png" alt="A main session's band with SUB SESSIONS open: six sessions listed, two of them indented under another, one needs you, one unread, two working, two idle" width="100%">
 </p>
 
 - **Nothing to set up.** A session becomes a main session when others sit under it in the sidebar, such as ones Claude started from it. Sessions with none under them don't show the row.
 - **SUB SESSIONS** shows how many there are, and how many need you, failed, are working or are unread.
 - **Click the label** to list them by title. Its arrow turns down, and the ones that want you come first. It lists up to 10, and says how many more are in the sidebar.
+- **Sessions under a sub session** are indented below it and included in the counts. If one of them needs you, its whole branch moves up the list.
 - **Click a title** to open that session.
 
 The dots work like the app's sidebar, in your theme's colours:
@@ -112,7 +113,11 @@ The dots work like the app's sidebar, in your theme's colours:
 | Red | failed |
 | Gray | idle |
 
-**How it works.** After each reply and once a minute, the band asks the desktop app for your sessions and keeps the ones under this one. It looks at the 60 most recent sessions plus any linked ones, and skips archived ones. It uses only their titles, states and links, never what was said in them, and no model is called.
+**How it works.** After each reply and once a minute, the band asks the desktop app for your sessions and keeps the ones under this one, at any depth. It looks at the 60 most recent sessions plus any linked ones, and skips archived ones. It uses only their titles, states and links, never what was said in them, and no model is called.
+
+### Opens and closes smoothly
+
+In the desktop app the cache card and the session list slide open and shut in about a fifth of a second. If you've asked for reduced motion, they switch at once.
 
 ### Fits any width
 

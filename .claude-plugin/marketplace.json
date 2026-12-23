@@ -1,6 +1,6 @@
 {
-  "name": "robonuggets",
-  "owner": { "name": "Jay E", "url": "https://robonuggets.com" },
+  "name": "steve-ross",
+  "owner": { "name": "Steve Ross", "url": "https://github.com/steve-ross" },
   "plugins": [
     {
       "name": "ribbon",

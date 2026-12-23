@@ -37,9 +37,8 @@ const PIX_W = 0.36
 const PIX_H = 0.18
 
 /**
- * The labels, in the colours of Steve's prompt: the user name, the language
- * version and the segment before the clock, from the tokyo palette in the
- * dotfiles' starship.toml. The band's only fixed colours: the theme has no
+ * The labels, in the colours of a shell prompt's segments, from a Tokyo Night
+ * palette. The band's only fixed colours: the theme has no
  * names for them, and cream on each reads the same in light and dark.
  */
 const PILL = { usage: '#565f89', sessions: '#006c86', you: '#5a3e8e', ink: '#fbf1c7' } as const

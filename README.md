@@ -4,7 +4,7 @@
 
 # ribbon
 
-This is a fork of [robonuggets/ribbon](https://github.com/robonuggets/ribbon) by Jay E, with theme colours, sub sessions, a moving robot and prompt-shaped labels added.
+This is a fork of [robonuggets/ribbon](https://github.com/robonuggets/ribbon) by Jay E, with theme colours, sub sessions, a moving robot and prompt-shaped labels added. The theme and clipping fixes are by [cc999-z](https://github.com/cc999-z), from pull requests [23](https://github.com/robonuggets/ribbon/pull/23) and [20](https://github.com/robonuggets/ribbon/pull/20) on the original.
 
 A free mod for Claude Code. It adds a slim band above your prompt that shows:
 
@@ -177,7 +177,7 @@ Click **USAGE** and the band opens into the cache card.
 
 [MIT](LICENSE).
 
-Made by Jay E from RoboLabs. Learn more at [RoboNuggets](https://robonuggets.com).
+The original ribbon is made by Jay E from RoboLabs. Learn more at [RoboNuggets](https://robonuggets.com).
 
 <p align="center">
   <img src="assets/hex.svg" alt="RoboNuggets hex mark" width="48">

@@ -3,8 +3,8 @@
   "version": "1.7.1",
   "description": "A slim band above the prompt: how much of your 5-hour and 7-day usage is left, when each resets, and whether the prompt cache is warm or cold with what the next message costs.",
   "author": { "name": "Jay E", "url": "https://robonuggets.com" },
-  "homepage": "https://github.com/robonuggets/ribbon",
-  "repository": "https://github.com/robonuggets/ribbon",
+  "homepage": "https://github.com/steve-ross/ribbon",
+  "repository": "https://github.com/steve-ross/ribbon",
   "license": "MIT",
   "keywords": ["usage", "rate-limit", "prompt-cache", "cost", "status", "mod", "claude-code"],
   "types": "./types/index.d.ts"

@@ -607,10 +607,11 @@ export const register: Register = on => {
       const top = Math.max(...MODELS.map(m => coldCost(m, view.tokens)))
       const costs = (
         <Box key="zone-cost" flexDirection="column" flexShrink={0}>
-          {heading(cold ? 'NEXT MESSAGE COSTS' : 'NEXT MESSAGE COSTS, CACHED')}
+          {heading('NEXT MESSAGE COSTS')}
           {MODELS.map(m => {
             const isMine = m.id === view.mine
-            const price = costOf(m, mode, view.tokens)
+            // A cache belongs to one model: a switch to another writes it again, at the cold price.
+            const price = isMine ? costOf(m, mode, view.tokens) : coldCost(m, view.tokens)
             return (
               <Box key={`cost-${m.id}`} flexDirection="row" alignItems="center" gap={1}>
                 <Box width={7} flexShrink={0}><Text size="caption" color={isMine ? hue : MUTED} bold={isMine}>{m.NAME}</Text></Box>
@@ -620,6 +621,7 @@ export const register: Register = on => {
               </Box>
             )
           })}
+          {cold ? null : note(mine ? 'yours is cached, a switch re-caches' : 'a switch re-caches', MUTED)}
         </Box>
       )
 

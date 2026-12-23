@@ -122,6 +122,8 @@ The dots work like the app's sidebar, in your theme's colours:
 - **It follows your theme.** Every colour is one of the app's theme colours, except the USAGE, SUB SESSIONS and YOU labels, which keep their own. The pictures here are drawn from the band's own layout in the [snazzy-look](https://github.com/steve-ross/snazzy-look) theme, with made-up sessions.
 - **It costs nothing to run.** It reads the app's own numbers and draws them. It never calls a model.
 - **Prices are estimates.** They come from a price table in `hooks/cache-art.ts` (`MODELS`), not from your bill. If prices change, edit that table.
+- **A cache belongs to one model.** On a warm card only your own model's row is the cached price. The other rows show what a switch to that model would cost, which is a fresh cache write.
+- **The hour is an assumption.** The band takes the cache to live one hour after your last request, and prices a cold message as a 1-hour cache write (2 times input). If your sessions use the 5-minute cache, it goes cold sooner than the band says.
 - **Subagents don't count.** Only your main chat resets the cache clock.
 
 ## What is inside
@@ -139,7 +141,7 @@ ribbon/
 │   ├── dot.tsx             the blinking dot of a session at work
 │   └── cache-art.ts        the cache's figures, the robot's shape and poses, the price table
 ├── types/index.d.ts        the shape of what the band remembers
-├── tests/                  18 tests: layouts, theme colours, sub sessions, warm and cold, terminal, cleared sessions
+├── tests/                  20 tests: layouts, theme colours, sub sessions, warm and cold, prices, terminal, cleared sessions
 └── assets/                 banner, pictures, hex icon
 ```
 

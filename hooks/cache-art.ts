@@ -17,16 +17,20 @@ export const TIGHT_AT = 42
 
 export const kindOf = (columns: number): Kind => (columns >= WIDE_AT ? 'wide' : columns >= TIGHT_AT ? 'stacked' : 'tight')
 
-// $ per million tokens: input, and the cache read. The 1-hour cache write is 2 times
-// input. Haiku 5.5 is $0.10 up to 100K tokens and $0.50 above; long sessions use the
-// higher rate.
-export type Model = { id: string; NAME: string; input: number; read: number }
+// $ per million tokens: input, and the cache read, from Anthropic's pricing page
+// (checked 2026-12-22). The 1-hour cache write is 2 times input. Haiku 5.5 is priced
+// by prompt length: `short` is its price for a prompt of up to SHORT_MAX tokens.
+export type Rate = { input: number; read: number }
+export type Model = Rate & { id: string; NAME: string; short?: Rate }
+export const SHORT_MAX = 100_000
 export const MODELS: Model[] = [
-  { id: 'fable', NAME: 'FABLE', input: 10, read: 0.25 },
+  { id: 'fable', NAME: 'FABLE', input: 8, read: 0.2 },
   { id: 'opus', NAME: 'OPUS', input: 4, read: 0.2 },
-  { id: 'sonnet', NAME: 'SONNET', input: 2, read: 0.2 },
-  { id: 'haiku', NAME: 'HAIKU', input: 0.5, read: 0.05 },
+  { id: 'sonnet', NAME: 'SONNET', input: 2, read: 0.1 },
+  { id: 'haiku', NAME: 'HAIKU', input: 0.5, read: 0.05, short: { input: 0.1, read: 0.01 } },
 ]
+/** The prices a prompt of this many tokens pays on a model. */
+export const rateOf = (m: Model, tokens: number): Rate => (m.short && tokens <= SHORT_MAX ? m.short : m)
 
 /** Which row of MODELS a model id belongs to, or null for one the card doesn't price. */
 export const familyOf = (model: string | null | undefined): string | null => {
@@ -34,8 +38,8 @@ export const familyOf = (model: string | null | undefined): string | null => {
   return MODELS.find(x => m.includes(x.id))?.id ?? null
 }
 
-export const coldCost = (m: Model, tokens: number): number => (tokens / 1e6) * m.input * 2
-export const warmCost = (m: Model, tokens: number): number => (tokens / 1e6) * m.read
+export const coldCost = (m: Model, tokens: number): number => (tokens / 1e6) * rateOf(m, tokens).input * 2
+export const warmCost = (m: Model, tokens: number): number => (tokens / 1e6) * rateOf(m, tokens).read
 export const costOf = (m: Model, mode: Mode, tokens: number): number => (mode === 'cold' ? coldCost(m, tokens) : warmCost(m, tokens))
 export const usd = (n: number): string => '$' + n.toFixed(2)
 export const tok = (n: number): string => (n >= 1e6 ? `${Number((n / 1e6).toFixed(1))}M` : `${Math.round(n / 1000)}k`)

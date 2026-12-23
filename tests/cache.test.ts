@@ -52,7 +52,7 @@ test('a cold cache opens the card with the re-cache price, and the usage label f
   const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
   const card = await band.find({ key: 'card' })
   expect(card).toBeDefined()
-  for (const text of ['3d 9h', 'warm 1h', 'cold now', 'RE-CACHE', '770k', '77% of 1M tokens', 'NEXT MESSAGE COSTS', 'YOU', '$15.40', '$6.16', '$3.08', '$0.77'])
+  for (const text of ['3d 9h', 'warm 1h', 'cold now', 'RE-CACHE', '770k', '77% of 1M tokens', 'NEXT MESSAGE COSTS', 'YOU', '$12.32', '$6.16', '$3.08', '$0.77'])
     expect(JSON.stringify(card)).toContain(text)
   expect(card?.props.flexWrap).toBe('wrap')
 
@@ -230,5 +230,40 @@ test('a count that fails at first is tried again', async ($, on) => {
   ready = true
   await clock.advance(60_000)
   expect(((await band.find({ key: 'sessions' }))?.text ?? '').replace(/\s+/g, ' ')).toContain('SUB SESSIONS 1 · all idle')
+  await band.unmount()
+})
+
+test('a warm card prices this model from its cache and every other model at a fresh write', async ($, on) => {
+  mock.store(on)
+  mock.clock(on, { now: NOW })
+  on('session.start', ($, e) => ({ cwd: e.cwd }))
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1000000 }, rateLimits: WINDOWS } }))
+  on('classic.SessionStart', () => ({}))
+  await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
+  await $.classic.SessionStart({ source: 'resume', seconds_since_last_response: WARM_IDLE, context_tokens: 770000, model: 'claude-opus-5-5' })
+
+  const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
+  await band.press({ key: 'cache-fold' })
+  const card = JSON.stringify(await band.find({ key: 'card' }))
+  // Opus reads its 770k at $0.20 per million. A cache belongs to one model, so the
+  // others pay the 1-hour write: Fable 2 x $8, Sonnet 2 x $2, Haiku 2 x $0.50.
+  for (const text of ['NEXT MESSAGE COSTS', '$0.15', '$12.32', '$3.08', '$0.77', 'yours is cached, a switch re-caches'])
+    expect(card).toContain(text)
+  expect(card).not.toContain('CACHED')
+  await band.unmount()
+})
+
+test('Haiku pays its lower price for a prompt of up to 100K tokens', async ($, on) => {
+  mock.store(on)
+  mock.clock(on, { now: NOW })
+  on('session.start', ($, e) => ({ cwd: e.cwd }))
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1000000 }, rateLimits: WINDOWS } }))
+  on('classic.SessionStart', () => ({}))
+  await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
+  await $.classic.SessionStart({ source: 'resume', seconds_since_last_response: COLD_IDLE, context_tokens: 100000, model: 'claude-haiku-5-5' })
+
+  // 100k tokens at the 1-hour write price, 2 x $0.10 per million; over 100K it is 2 x $0.50.
+  const band = await $.ui.mount({ plugin: 'ribbon', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+  expect(await band.find({ text: '$0.02' })).toBeDefined()
   await band.unmount()
 })

@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import { GROW_MS, GROW_STEPS } from '../hooks/grow'
+import { GROW_MS, GROW_STEPS, pace } from '../hooks/grow'
 
 const NOW = Date.parse('2098-12-31T22:00:00Z')
 const PROPS = { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 12, bodyColumns: 80, scroll: { offset: 0, bodyRows: 12 }, view: {} } as const
@@ -162,4 +162,14 @@ test('both views slide open and shut from the press, and turn at once with less 
   await band.press({ key: 'subs-fold' })
   expect((await band.find({ key: 'list-view' }))?.props.position).toBeUndefined()
   await band.unmount()
+})
+
+test('the slide is quick off the mark and lands softly', () => {
+  const at = Array.from({ length: 21 }, (_, i) => pace(i / 20))
+  const speed = at.slice(1).map((y, i) => y - at[i]!)
+  expect([at[0], at[20]]).toEqual([0, 1])
+  expect(Math.min(...speed)).toBeGreaterThan(0)
+  expect(speed.indexOf(Math.max(...speed))).toBeLessThan(8)
+  expect(at[10]!).toBeGreaterThan(0.75)
+  expect(speed[19]!).toBeLessThan(0.01)
 })

@@ -139,14 +139,20 @@ const settle = async ($: EngineInterface, part: Part): Promise<void> => {
   await update($, slide, s => ({ ...s, [part]: undefined }))
 }
 
-/** Opens or closes a view: `flip` turns the switch, and the moving part (grow.tsx) takes it from there. */
+/**
+ * Opens or closes a view: `flip` turns the switch, and the moving part
+ * (grow.tsx) slides it open. It closes in one step: every change of the band's
+ * height lays the chat above it out again, which stutters in a long one.
+ */
 const slideTo = async ($: EngineInterface, part: Part, isOpening: boolean, canMove: boolean, flip: () => Promise<unknown>): Promise<void> => {
-  guards[part]?.cancel()
-  if (canMove) {
-    // A view at rest is held before it shuts; one still opening turns round from where it is.
-    await update($, slide, s => ({ ...s, [part]: isOpening ? 'open' : s[part] === 'open' ? 'shut' : 'hold' }))
-    guards[part] = $.clock.after(SLIDE_MAX_MS, () => settle($, part))
+  if (!isOpening || !canMove) {
+    await flip()
+    await settle($, part)
+    return
   }
+  guards[part]?.cancel()
+  await update($, slide, s => ({ ...s, [part]: 'open' }))
+  guards[part] = $.clock.after(SLIDE_MAX_MS, () => settle($, part))
   await flip()
 }
 
@@ -259,11 +265,7 @@ export const register: Register = on => {
   on('ui.message', async ($, e, next) => {
     const part = e.element === 'grow-card' ? 'card' : e.element === 'grow-list' ? 'list' : null
     const slid = (e.data as { slid?: unknown } | null)?.slid
-    // A message about a phase already left is old news.
-    if (part && slid && (await read($, slide))[part] === slid) {
-      if (slid === 'hold') await update($, slide, s => ({ ...s, [part]: 'shut' }))
-      else await settle($, part)
-    }
+    if (part && slid === 'open') await settle($, part)
     return next(e)
   })
 
@@ -433,14 +435,13 @@ export const register: Register = on => {
       if (mode) await slideTo($, 'card', !open, Client !== null, () => update($, fold, () => ({ mode, open: !open })))
     }
     const sliding = isApp ? await read($, slide) : {}
-    // While a view slides it floats in a row as tall as the strip beside it; at rest, or held, it stands in the row itself.
+    // While a view slides open it floats in a row as tall as the strip beside it; at rest it stands in the row itself.
     const roomFor = (part: Part, lines: number, child: RenderElement | RenderElement[]) => {
       const phase = sliding[part]
-      const isFloating = phase === 'open' || phase === 'shut'
       return (
         <Box key={`${part}-room`} position="relative" flexDirection="row" alignItems="flex-start" {...(phase ? { overflow: 'hidden' as const } : {})}>
           {Client ? <Client key={`grow-${part}`} module="./grow.tsx" props={{ phase: phase ?? 'rest', lines }} /> : null}
-          <Box key={`${part}-view`} flexDirection="column" minWidth={0} {...(isFloating ? { position: 'absolute' as const, top: 0, left: 0, right: 0 } : { flexGrow: 1 })}>{child}</Box>
+          <Box key={`${part}-view`} flexDirection="column" minWidth={0} {...(phase ? { position: 'absolute' as const, top: 0, left: 0, right: 0 } : { flexGrow: 1 })}>{child}</Box>
         </Box>
       )
     }
@@ -508,7 +509,7 @@ export const register: Register = on => {
     const sessions = tally && kids.length > 0 ? (
       <Box key="subs" flexDirection="column">
         {tally}
-        {isListed || sliding.list !== undefined ? roomFor('list', Math.min(kids.length, LIST_MAX + 1), [...kids.slice(0, LIST_MAX).map(row => {
+        {isListed ? roomFor('list', Math.min(kids.length, LIST_MAX + 1), [...kids.slice(0, LIST_MAX).map(row => {
           const mark = STATES.find(x => x.state === row.state)
           return (
             <Box key={`subrow-${row.id}`} flexDirection="row" alignItems="center" paddingX={2}>
@@ -556,18 +557,16 @@ export const register: Register = on => {
     const mood: Mood = e.props.isWorking ? 'work' : cold ? 'sleep' : 'rest'
     const room = roomOf(mood)
     const hues = { robo: hue, cap: 'error', trim: MUTED }
-    const isCardDrawn = open || sliding.card !== undefined
-    // While the card closes he is in the row and still in the card, under a name of his own in each.
-    const roboAs = (name: 'robo-moves' | 'robo-leaving') => (
+    const robo = (
       <Box key="robo" mono position="relative" flexShrink={0} marginRight={1} width={room.w * PIX_W} height={room.h * PIX_H}>
         {Client ? (
-          <Client key={name} module="./robo.tsx" props={{ mood, hues, pixW: PIX_W, pixH: PIX_H }} width="100%" height="100%" />
+          <Client key="robo-moves" module="./robo.tsx" props={{ mood, hues, pixW: PIX_W, pixH: PIX_H }} width="100%" height="100%" />
         ) : roboParts(POSES[mood], room.top).map((r, i) => (
           <Box key={`px-${i}`} position="absolute" left={r.x * PIX_W} top={r.y * PIX_H} width={r.w * PIX_W} height={r.h * PIX_H} backgroundColor={hues[r.tone]} />
         ))}
       </Box>
     )
-    const badge = isApp ? [roboAs('robo-moves'), chip(WORD[mode])] : [chip(WORD[mode])]
+    const badge = isApp ? [robo, chip(WORD[mode])] : [chip(WORD[mode])]
 
     // Folded on one row there is room for one figure: the price where it is known. The card has both.
     const isShort = kind === 'wide' && mine !== undefined
@@ -631,7 +630,7 @@ export const register: Register = on => {
     }
 
     let card = null
-    if (isCardDrawn) {
+    if (open) {
       const minsLeft = Math.max(0, TTL_MIN - view.idleMin)
       const dotRow = (filled: number, cells: number, onColor: string, offColor: string) => (
         <Box flexDirection="row">
@@ -652,7 +651,7 @@ export const register: Register = on => {
             {kind === 'tight' ? null : chip(WORD[mode])}
           </Box>
           <Box flexDirection="row" alignItems="center">
-            {kind === 'tight' ? null : roboAs(open ? 'robo-moves' : 'robo-leaving')}
+            {kind === 'tight' ? null : robo}
             <Text size="title" color={TEXT} bold>{view.idle}</Text>
           </Box>
           {cold
@@ -716,7 +715,7 @@ export const register: Register = on => {
       <Box flexDirection="column">
         {rows}
         {card ? roomFor('card', CARD_LINES[kind] - (cold ? NOTE_LINES : 0), card) : null}
-        {sessions && isApp && !isCardDrawn ? <Box key="gap" height={0.3} /> : null}
+        {sessions && isApp && !open ? <Box key="gap" height={0.3} /> : null}
         {sessions}
       </Box>
     )

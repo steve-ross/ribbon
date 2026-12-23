@@ -45,7 +45,6 @@ test('a click lists the sub sessions, those that want you first, and a click on 
   expect(shown).toEqual([])
 
   await band.press({ key: 'subs-fold' })
-  await band.advance(300)
   expect(await titles()).toEqual([])
   await band.unmount()
 })
@@ -108,7 +107,7 @@ test('a session under a sub session is listed under it, and brings its branch up
   await band.unmount()
 })
 
-test('both views slide open and shut, and turn at once with less motion', async ($, on) => {
+test('both views slide open, shut in one step, and open at once with less motion', async ($, on) => {
   const { clock } = app(on, [kid('a', 'idle'), kid('b', 'idle')])
   on('classic.SessionStart', () => ({}))
   await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
@@ -132,17 +131,12 @@ test('both views slide open and shut, and turn at once with less motion', async 
     expect(await floats()).toBe(false)
     expect(await strip()).toBe(0)
 
-    // Halfway shut, a click turns it round.
+    // Shut in one step, at rest or halfway open.
     await band.press({ key: button })
-    const down = await run(5)
-    for (let i = 1; i < down.length; i++) expect(down[i]!).toBeLessThan(down[i - 1]!)
+    expect(await band.find({ key: `${part}-room` })).toBeUndefined()
     await band.press({ key: button })
-    expect((await run(1))[0]!).toBeGreaterThan(down[4]!)
-    await band.advance(GROW_MS * GROW_STEPS)
-    expect(await floats()).toBe(false)
-
+    await run(5)
     await band.press({ key: button })
-    await band.advance(GROW_MS * (GROW_STEPS + 2))
     expect(await band.find({ key: `${part}-room` })).toBeUndefined()
   }
 

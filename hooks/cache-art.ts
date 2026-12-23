@@ -62,8 +62,10 @@ export type CacheView = {
   idleMin: number
   /** Context the next request re-sends. */
   tokens: number
-  /** The model's context window. */
+  /** The window the session really runs in: its compaction window where one is set, else the model's. */
   window: number
+  /** Where auto-compact runs, in tokens; absent when it is off or not yet known. */
+  compactAt?: number
   /** This session's MODELS id, or null when the model isn't priced. */
   mine: string | null
 }

@@ -56,6 +56,13 @@ const fold = atom({ plugin: 'ribbon', key: 'fold' } as const, null as Fold | nul
 const subs = atom({ plugin: 'ribbon', key: 'subs' } as const, null as SubSessions | null)
 const subsOpen = atom({ plugin: 'ribbon', key: 'subsOpen' } as const, false)
 const slide = atom({ plugin: 'ribbon', key: 'slide' } as const, {} as Slide)
+/** When the conversation was last compacted (clock milliseconds), or null. */
+const compacted = atom({ plugin: 'ribbon', key: 'compacted' } as const, null as number | null)
+
+/** The share of the auto-compact threshold (or of the window, where auto-compact is off) past which the card says so. */
+const NEAR = 0.8
+/** What the card's button puts in the message box: the person reads it, edits it, and presses Enter. */
+export const COMPACT_TEXT = '/compact Keep the current task, the decisions made and why, open questions, and the files, branches and pull requests in play.'
 
 /** How often a session that has sub sessions counts them again. */
 const SUBS_MS = 60_000
@@ -235,7 +242,8 @@ export const viewOf = (c: CacheFacts | null, now: number): CacheView | null => {
     idle: fmtIdle(idleMs),
     idleMin: Math.floor(idleMs / 60000),
     tokens: c.tokens,
-    window: c.window,
+    window: c.limit || c.window,
+    compactAt: c.compactAt,
     mine: familyOf(c.model),
   }
 }
@@ -245,14 +253,34 @@ const pull = async ($: EngineInterface): Promise<void> => {
   await update($, windows, () => clean(u.rateLimits))
 }
 
+/**
+ * The session's sizes as /context has them. `window` is the model's own limit;
+ * `limit` is the window the session really runs in, which a compaction window
+ * makes smaller (400k on a 1M model); `compactAt` is where auto-compact runs,
+ * absent when it is off. The summary breakdown is a local estimate: no request.
+ */
+const sizes = async ($: EngineInterface) => {
+  const u = await $.session.usage({ breakdown: 'summary' })
+  const b = u.context.breakdown
+  return {
+    tokens: u.context.tokens,
+    window: u.context.window,
+    limit: b?.rawMaxTokens || undefined,
+    compactAt: b?.isAutoCompactEnabled ? b.autoCompactThreshold : undefined,
+    hasBreakdown: b !== undefined,
+  }
+}
+
 /** Fresh context figures from the engine onto the cache facts, when it has them. */
 const measure = async ($: EngineInterface, lastAt: number | null, model: string | null): Promise<void> => {
-  const u = await $.session.usage()
+  const u = await sizes($)
   const m = model ?? (await $.session.model())
   await update($, cache, c => ({
     lastAt: lastAt ?? c?.lastAt ?? 0,
-    tokens: u.context.tokens && u.context.tokens > 0 ? u.context.tokens : (c?.tokens ?? 0),
-    window: u.context.window || c?.window || 0,
+    tokens: u.tokens && u.tokens > 0 ? u.tokens : (c?.tokens ?? 0),
+    window: u.window || c?.window || 0,
+    limit: u.hasBreakdown ? u.limit : c?.limit,
+    compactAt: u.hasBreakdown ? u.compactAt : c?.compactAt,
     model: m || c?.model || null,
   }))
 }
@@ -296,7 +324,10 @@ export const register: Register = on => {
     }
     if (e.changed.includes('context') && e.context.tokens && e.context.tokens > 0) {
       const tokens = e.context.tokens
-      await update($, cache, c => (c ? { ...c, tokens, window: e.context.window || c.window } : c))
+      // The event carries the model's window alone; the one the session runs in is asked for, or a first turn would read "of 1M".
+      const u = await sizes($)
+      const own = u.hasBreakdown ? { limit: u.limit, compactAt: u.compactAt } : {}
+      await update($, cache, c => (c ? { ...c, ...own, tokens, window: e.context.window || c.window } : c))
     }
     return next(e)
   })
@@ -307,22 +338,37 @@ export const register: Register = on => {
     if (e.source === 'clear' || e.source === 'compact') {
       await update($, cache, () => null)
       await update($, fold, () => null)
+      if (e.source === 'clear') await update($, compacted, () => null)
     } else if ((e.source === 'resume' || e.source === 'fork') && typeof e.seconds_since_last_response === 'number') {
       const now = await $.clock.now()
       const lastAt = now - e.seconds_since_last_response * 1000
-      const window = (await $.session.usage()).context.window
+      const { window, limit, compactAt } = await sizes($)
       const model = typeof e.model === 'string' ? e.model : await $.session.model()
       const tokens = typeof e.context_tokens === 'number' ? e.context_tokens : 0
-      await update($, cache, () => ({ lastAt, tokens, window, model }))
+      await update($, cache, () => ({ lastAt, tokens, window, limit, compactAt, model }))
     }
     return r
   }).catch(($, e, next) => next(e)) // a band that fails to seed never holds up the session
+
+  // The main conversation compacted, by /compact, at its threshold or from a mod: the card says how long ago.
+  on('session.compact', async ($, e, next) => {
+    const r = await next(e)
+    if (!e.agentId && e.trigger !== 'precompute' && !r.skip) {
+      try {
+        const now = await $.clock.now()
+        await update($, compacted, () => now)
+      } catch {
+        // a note that fails to record never holds up a compaction
+      }
+    }
+    return r
+  })
 
   // Each main-thread request reads or writes the cache, so its start resets the hour.
   on('turn.step', async function* ($, e, next) {
     if (!e.agentId) {
       const now = await $.clock.now()
-      await update($, cache, c => ({ lastAt: now, tokens: c?.tokens ?? 0, window: c?.window ?? 0, model: c?.model ?? null }))
+      await update($, cache, c => ({ tokens: 0, window: 0, model: null, ...c, lastAt: now }))
     }
     yield* next(e)
   })
@@ -549,13 +595,18 @@ export const register: Register = on => {
       </Box>
     ) : tally
 
-    // Before the first reply there is no cache to show: today's band, as it was.
+    const compactedAt = await read($, compacted)
+    const compactedNote = compactedAt ? `compacted ${fmtIdle(Math.max(0, now - compactedAt))} ago` : null
+
+    // Before the first reply there is no cache to show: today's band, as it was. Nor is there
+    // right after a compaction, until a reply caches the summary: the row says that instead.
     if (!view || !mode) {
       return (
         <Box flexDirection="column">
           <Box flexDirection="row" flexWrap="wrap" paddingX={1}>
             {label}
             {usage}
+            {compactedNote ? <Text size={size} key="compacted" color={MUTED}>{`${compactedNote}, next message re-caches`}</Text> : null}
           </Box>
           {sessions}
         </Box>
@@ -588,6 +639,11 @@ export const register: Register = on => {
     )
     const badge = isApp ? [roboAs(!isCardDrawn), chip(WORD[mode])] : [chip(WORD[mode])]
 
+    // Close to where the session compacts by itself, or to a full window where it doesn't.
+    const edge = view.compactAt ?? view.window
+    const isNear = edge > 0 && view.tokens >= edge * NEAR
+    const soon = isNear ? <Text size={size} key="soon" color="warning" bold>{view.compactAt ? ' compacts soon' : ' nearly full'}</Text> : null
+
     // Folded on one row there is room for one figure: the price where it is known. The card has both.
     const isShort = kind === 'wide' && mine !== undefined
     const summary = cold
@@ -611,6 +667,7 @@ export const register: Register = on => {
             <Box key="tail" flexDirection="row" flexShrink={0} alignItems="center">
               {badge}
               {summary}
+              {soon}
             </Box>
           )}
         </Box>
@@ -631,6 +688,7 @@ export const register: Register = on => {
                   <Text color={MUTED}> next</Text>
                 </Box>
               ) : null}
+              {soon}
             </Box>
           )}
         </Box>
@@ -645,9 +703,11 @@ export const register: Register = on => {
         <Box key="cache" flexDirection="row" paddingX={1} alignItems="center">
           {badge}
           {summary}
+          {soon}
         </Box>,
       ]
     }
+
 
     let card = null
     if (isCardDrawn) {
@@ -684,7 +744,18 @@ export const register: Register = on => {
         </Box>
       )
 
-      // The conversation's size, as a share of the context window.
+      // A command only runs from the start of the box, so a draft is left alone. Where the box
+      // can't be read (it then reads as empty) the text goes after what is there, never over it.
+      const fillCompact = async () => {
+        if ((await $.prompt.read()).text.trim() !== '') {
+          $.ui.toast('The message box has a draft. Send or clear it, then press /compact now.')
+          return
+        }
+        const { isFilled } = await $.prompt.fill({ text: COMPACT_TEXT, mode: 'append' })
+        if (!isFilled) $.ui.toast("Couldn't fill the message box. Type /compact there instead.")
+      }
+
+      // The conversation's size, as a share of the window it really runs in.
       const share = view.window > 0 ? Math.min(1, view.tokens / view.window) : 0
       const context = (
         <Box key="zone-size" flexDirection="column" flexShrink={0}>
@@ -692,6 +763,14 @@ export const register: Register = on => {
           <Text size="title" color={TEXT} bold>{tok(view.tokens)}</Text>
           {dotRow(lit(share, CARD_DOTS), CARD_DOTS, hue, FAINT)}
           {view.window > 0 ? note(`${Math.round(share * 100)}% of ${tok(view.window)} tokens`, MUTED) : null}
+          {isNear
+            ? note(view.compactAt ? `auto-compacts at ${tok(view.compactAt)}` : 'window nearly full', 'warning')
+            : compactedNote ? note(compactedNote, MUTED) : null}
+          {isNear ? (
+            <Button key="compact-fill" plain label="Put /compact in the message box" onPress={fillCompact}>
+              <Box><Text size="caption" color={TEXT} bold>/compact now ›</Text></Box>
+            </Button>
+          ) : null}
         </Box>
       )
 
@@ -714,7 +793,7 @@ export const register: Register = on => {
               </Box>
             )
           })}
-          {cold ? null : note(mine ? 'yours is cached, a switch re-caches' : 'a switch re-caches', MUTED)}
+          {isNear ? note('after compacting, a smaller re-cache', MUTED) : cold ? null : note(mine ? 'yours is cached, a switch re-caches' : 'a switch re-caches', MUTED)}
         </Box>
       )
 
@@ -734,7 +813,7 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column">
         {rows}
-        {card ? roomFor('card', CARD_LINES[kind] - (cold ? NOTE_LINES : 0), isWide, card) : null}
+        {card ? roomFor('card', CARD_LINES[kind] - (cold && !isNear ? NOTE_LINES : 0), isWide, card) : null}
         {sessions && isApp ? <Box key="gap" height={0.3} /> : null}
         {sessions}
       </Box>

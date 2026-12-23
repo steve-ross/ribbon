@@ -80,6 +80,8 @@ Click the **USAGE** label to open the cache card (its arrow turns down), and aga
 
 The card shows how long you've been idle, how many tokens are in the cache, and what the next message costs on each model. Your model is marked **YOU**. See [Up close](#up-close) below.
 
+Past 80% of the point where the session compacts by itself, the band says **compacts soon** and the card adds a **/compact now** button. It puts `/compact` and a short keep-this instruction in the message box for you to edit and send; it never sends it. After a compaction the band says how long ago it was.
+
 ### The robot
 
 In the desktop app he walks on the spot while Claude works, blinks now and then while the cache is warm, and sleeps in his nightcap once it is cold. He holds still while the window is in the background, and if you've asked for reduced motion.
@@ -150,7 +152,7 @@ ribbon/
 │   ├── dot.tsx             the blinking dot of a session at work
 │   └── cache-art.ts        the cache's figures, the robot's shape and poses, the price table
 ├── types/index.d.ts        the shape of what the band remembers
-├── tests/                  20 tests: layouts, theme colours, sub sessions, warm and cold, prices, terminal, cleared sessions
+├── tests/                  29 tests: layouts, theme colours, sub sessions, warm and cold, prices, terminal, cleared sessions, compacting
 └── assets/                 banner, pictures, hex icon
 ```
 

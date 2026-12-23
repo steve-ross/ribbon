@@ -269,3 +269,109 @@ test('Haiku pays its lower price for a prompt of up to 100K tokens', async ($, o
   expect(await band.find({ text: '$0.02' })).toBeDefined()
   await band.unmount()
 })
+
+test('near its compaction window the card measures against it, says so, and puts /compact in the message box', async ($, on) => {
+  mock.store(on)
+  mock.clock(on, { now: NOW })
+  on('session.start', ($, e) => ({ cwd: e.cwd }))
+  // A 1M model held to a 400k compaction window, as /context reports it.
+  const breakdown = { rawMaxTokens: 400000, isAutoCompactEnabled: true, autoCompactThreshold: 367000 }
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1000000, breakdown }, rateLimits: WINDOWS } }))
+  on('classic.SessionStart', () => ({}))
+  let draft = 'half a thought'
+  const fills: Array<{ text: string; mode: string }> = []
+  const toasts: string[] = []
+  on('prompt.read', () => ({ value: { text: draft, cursor: 0 } }))
+  on('ui.toast', ($, e) => {
+    toasts.push(e.text)
+    return { value: undefined }
+  })
+  on('prompt.fill', ($, e) => {
+    fills.push({ text: e.text, mode: e.mode })
+    return { isFilled: true }
+  })
+  await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
+  await $.classic.SessionStart({ source: 'resume', seconds_since_last_response: WARM_IDLE, context_tokens: 359000, model: 'claude-fable-5-2' })
+
+  const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
+  expect(await band.find({ text: ' compacts soon' })).toBeDefined() // folded, as a warm card starts
+  await band.press({ key: 'cache-fold' })
+  const card = JSON.stringify(await band.find({ key: 'card' }))
+  expect(card).toContain('a smaller re-cache')
+  expect(card).toContain('90% of 400k tokens')
+  expect(card).toContain('auto-compacts at 367k')
+  expect(card).not.toContain('1M')
+
+  // A draft that can be read is left alone, and the person is told.
+  await band.press({ key: 'compact-fill' })
+  expect(fills.length).toBe(0)
+  expect(toasts.length).toBe(1)
+  // Added after whatever the box holds, never over it, and never sent.
+  draft = ''
+  await band.press({ key: 'compact-fill' })
+  expect(fills.length).toBe(1)
+  expect(fills[0]?.mode).toBe('append')
+  expect(fills[0]?.text.startsWith('/compact ')).toBe(true)
+  await band.unmount()
+})
+
+test('a session far from its window shows no compact button, and says when it last compacted', async ($, on) => {
+  mock.store(on)
+  mock.clock(on, { now: NOW })
+  on('session.start', ($, e) => ({ cwd: e.cwd }))
+  const breakdown = { rawMaxTokens: 400000, isAutoCompactEnabled: true, autoCompactThreshold: 367000 }
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1000000, breakdown }, rateLimits: WINDOWS } }))
+  on('classic.SessionStart', () => ({}))
+  on('session.compact', ($, e) => ({ messages: e.messages }))
+  await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
+  await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'hello', toolUses: [] }] })
+  await $.classic.SessionStart({ source: 'resume', seconds_since_last_response: WARM_IDLE, context_tokens: 100000, model: 'claude-fable-5-2' })
+
+  const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
+  await band.press({ key: 'cache-fold' })
+  const card = JSON.stringify(await band.find({ key: 'card' }))
+  expect(card).toContain('25% of 400k tokens')
+  expect(card).toContain('compacted 0m ago')
+  expect(await band.find({ key: 'compact-fill' })).toBeUndefined()
+  await band.unmount()
+})
+
+test('right after a compaction the row says so, and that the next message re-caches', async ($, on) => {
+  mock.store(on)
+  mock.clock(on, { now: NOW })
+  on('session.start', ($, e) => ({ cwd: e.cwd }))
+  const breakdown = { rawMaxTokens: 400000, isAutoCompactEnabled: true, autoCompactThreshold: 367000 }
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1000000, breakdown }, rateLimits: WINDOWS } }))
+  on('session.measure', ($, e) => ({ changed: e.changed }))
+  on('classic.SessionStart', () => ({}))
+  on('session.compact', ($, e) => ({ messages: e.messages }))
+  await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
+  await $.classic.SessionStart({ source: 'resume', seconds_since_last_response: WARM_IDLE, context_tokens: 359000, model: 'claude-fable-5-2' })
+  await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'hello', toolUses: [] }] })
+  await $.classic.SessionStart({ source: 'compact' })
+
+  const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
+  expect(await band.find({ key: 'robo' })).toBeUndefined()
+  expect(await band.find({ text: 'compacted 0m ago, next message re-caches' })).toBeDefined()
+  await band.unmount()
+})
+
+test('a new size brings the real window with it, not the model limit alone', async ($, on) => {
+  mock.store(on)
+  mock.clock(on, { now: NOW })
+  on('session.start', ($, e) => ({ cwd: e.cwd }))
+  // Nothing itemized at first, as when a session resumes before it is bound.
+  let breakdown: { rawMaxTokens: number; isAutoCompactEnabled: boolean; autoCompactThreshold: number } | undefined
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1000000, breakdown }, rateLimits: WINDOWS } }))
+  on('session.measure', ($, e) => ({ changed: e.changed }))
+  on('classic.SessionStart', () => ({}))
+  await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
+  await $.classic.SessionStart({ source: 'resume', seconds_since_last_response: WARM_IDLE, context_tokens: 90000, model: 'claude-fable-5-2' })
+  breakdown = { rawMaxTokens: 400000, isAutoCompactEnabled: true, autoCompactThreshold: 367000 }
+  await $.session.measure({ context: { window: 1000000, tokens: 100000 }, rateLimits: [], changed: ['context'] })
+
+  const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
+  await band.press({ key: 'cache-fold' })
+  expect(JSON.stringify(await band.find({ key: 'card' }))).toContain('25% of 400k tokens')
+  await band.unmount()
+})

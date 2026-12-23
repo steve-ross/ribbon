@@ -4,9 +4,11 @@ export type Window = { kind: string; percentUsed: number; resetsAt?: string }
 /**
  * The prompt cache as the band last saw it: when the main thread last sent a
  * request (clock milliseconds), how much context the next request re-sends,
- * the model's context window, and the model.
+ * the model's context window, and the model. `limit` is the window the session
+ * really runs in when a compaction window makes it smaller than the model's,
+ * and `compactAt` the token count where auto-compact runs; both absent until known.
  */
-export type CacheFacts = { lastAt: number; tokens: number; window: number; model: string | null }
+export type CacheFacts = { lastAt: number; tokens: number; window: number; limit?: number; compactAt?: number; model: string | null }
 
 /** Whether the cache card is open, remembered only for the state it was set in. */
 export type Fold = { mode: 'warm' | 'cold'; open: boolean }
@@ -22,6 +24,6 @@ export type Slide = { card?: 'open' | 'shut'; list?: 'open' | 'shut' }
 
 declare module 'claude-code' {
   interface PluginState {
-    'ribbon': { windows: Window[]; cache: CacheFacts | null; fold: Fold | null; subs: SubSessions | null; subsOpen: boolean; slide: Slide }
+    'ribbon': { windows: Window[]; cache: CacheFacts | null; fold: Fold | null; subs: SubSessions | null; subsOpen: boolean; slide: Slide; compacted: number | null }
   }
 }

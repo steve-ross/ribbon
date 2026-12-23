@@ -56,8 +56,6 @@ const fold = atom({ plugin: 'ribbon', key: 'fold' } as const, null as Fold | nul
 const subs = atom({ plugin: 'ribbon', key: 'subs' } as const, null as SubSessions | null)
 const subsOpen = atom({ plugin: 'ribbon', key: 'subsOpen' } as const, false)
 const slide = atom({ plugin: 'ribbon', key: 'slide' } as const, {} as Slide)
-/** Whether this window may animate. False until Robo says so, since a hook can't see the reduced motion setting. */
-const moves = atom({ plugin: 'ribbon', key: 'moves' } as const, false)
 
 /** How often a session that has sub sessions counts them again. */
 const SUBS_MS = 60_000
@@ -127,34 +125,29 @@ const treeOf = (rows: SessionRow[], root: string): SubSession[] => {
   return walk(root, 0)
 }
 
-/** The opening and closing of a view: steps, and milliseconds to a step. */
-const SLIDE_STEPS = 6
-const SLIDE_MS = 35
-const ease = (t: number): number => t * t * (3 - 2 * t)
 /** The card's height in lines by width, close enough to slide to; at rest it takes its own. */
-const CARD_LINES = { wide: 6, stacked: 10, tight: 14 }
-const slides: { card?: { cancel: () => void }; list?: { cancel: () => void } } = {}
+const CARD_LINES = { wide: 6.25, stacked: 10, tight: 14 }
+/** The note under the prices, which a cold card leaves out. */
+const NOTE_LINES = 0.85
+/** Longest a slide may take: past this the view is put at rest, in case its moving part went quiet. */
+const SLIDE_MAX_MS = 1500
+type Part = 'card' | 'list'
+const guards: { [part in Part]?: { cancel: () => void } } = {}
 
-/** Opens or closes a view: `flip` turns the switch, and its room then follows a step at a time. */
-const slideTo = async ($: EngineInterface, part: 'card' | 'list', isOpening: boolean, flip: () => Promise<unknown>): Promise<void> => {
-  slides[part]?.cancel()
-  if (!(await read($, moves))) {
-    await update($, slide, s => ({ ...s, [part]: undefined }))
-    await flip()
-    return
+const settle = async ($: EngineInterface, part: Part): Promise<void> => {
+  guards[part]?.cancel()
+  await update($, slide, s => ({ ...s, [part]: undefined }))
+}
+
+/** Opens or closes a view: `flip` turns the switch, and the moving part (grow.tsx) takes it from there. */
+const slideTo = async ($: EngineInterface, part: Part, isOpening: boolean, canMove: boolean, flip: () => Promise<unknown>): Promise<void> => {
+  guards[part]?.cancel()
+  if (canMove) {
+    // A view at rest is held before it shuts; one still opening turns round from where it is.
+    await update($, slide, s => ({ ...s, [part]: isOpening ? 'open' : s[part] === 'open' ? 'shut' : 'hold' }))
+    guards[part] = $.clock.after(SLIDE_MAX_MS, () => settle($, part))
   }
-  const by = (isOpening ? 1 : -1) / SLIDE_STEPS
-  // A click halfway turns it round from where it is.
-  let at = ((await read($, slide))[part] ?? (isOpening ? 0 : 1)) + by
-  await update($, slide, s => ({ ...s, [part]: Math.min(1, Math.max(0, at)) }))
   await flip()
-  const timer = $.clock.every(SLIDE_MS, async () => {
-    at += by
-    const isDone = at > 0.99 || at < 0.01
-    if (isDone) timer.cancel()
-    await update($, slide, s => ({ ...s, [part]: isDone ? undefined : at }))
-  })
-  slides[part] = timer
 }
 
 /** Most sessions the open list shows; the sidebar has the rest. */
@@ -264,10 +257,12 @@ export const register: Register = on => {
   })
 
   on('ui.message', async ($, e, next) => {
-    const said = e.data as { moves?: unknown } | null
-    if (typeof said?.moves === 'boolean') {
-      const can = said.moves
-      await update($, moves, () => can)
+    const part = e.element === 'grow-card' ? 'card' : e.element === 'grow-list' ? 'list' : null
+    const slid = (e.data as { slid?: unknown } | null)?.slid
+    // A message about a phase already left is old news.
+    if (part && slid && (await read($, slide))[part] === slid) {
+      if (slid === 'hold') await update($, slide, s => ({ ...s, [part]: 'shut' }))
+      else await settle($, part)
     }
     return next(e)
   })
@@ -435,15 +430,20 @@ export const register: Register = on => {
     const stored = await read($, fold)
     const open = isApp && mode !== undefined && (stored && stored.mode === mode ? stored.open : mode === 'cold')
     const toggle = async () => {
-      if (mode) await slideTo($, 'card', !open, () => update($, fold, () => ({ mode, open: !open })))
+      if (mode) await slideTo($, 'card', !open, Client !== null, () => update($, fold, () => ({ mode, open: !open })))
     }
     const sliding = isApp ? await read($, slide) : {}
-    // What a sliding view may show of itself; at rest, all of it.
-    const roomFor = (key: string, part: number | undefined, lines: number, child: RenderElement | RenderElement[]) => (
-      <Box key={key} flexDirection="column" {...(part === undefined ? {} : { height: Math.round(ease(part) * lines * 100) / 100, overflow: 'hidden' as const })}>
-        <Box flexDirection="column" flexShrink={0}>{child}</Box>
-      </Box>
-    )
+    // While a view slides it floats in a row as tall as the strip beside it; at rest, or held, it stands in the row itself.
+    const roomFor = (part: Part, lines: number, child: RenderElement | RenderElement[]) => {
+      const phase = sliding[part]
+      const isFloating = phase === 'open' || phase === 'shut'
+      return (
+        <Box key={`${part}-room`} position="relative" flexDirection="row" alignItems="flex-start" {...(phase ? { overflow: 'hidden' as const } : {})}>
+          {Client ? <Client key={`grow-${part}`} module="./grow.tsx" props={{ phase: phase ?? 'rest', lines }} /> : null}
+          <Box key={`${part}-view`} flexDirection="column" minWidth={0} {...(isFloating ? { position: 'absolute' as const, top: 0, left: 0, right: 0 } : { flexGrow: 1 })}>{child}</Box>
+        </Box>
+      )
+    }
     const usageFlag = flag('USAGE', PILL.usage, open)
     const label = (
       <Box key="label" flexShrink={0} marginRight={isWide ? 0.5 : 3}>
@@ -464,7 +464,7 @@ export const register: Register = on => {
     const kids = isApp ? (s?.list ?? []) : []
     const isListed = kids.length > 0 && (await read($, subsOpen))
     const toggleList = async () => {
-      await slideTo($, 'list', !isListed, () => update($, subsOpen, () => !isListed))
+      await slideTo($, 'list', !isListed, Client !== null, () => update($, subsOpen, () => !isListed))
       await countSubs($)
     }
     const dot = (key: string, state: string) => {
@@ -508,7 +508,7 @@ export const register: Register = on => {
     const sessions = tally && kids.length > 0 ? (
       <Box key="subs" flexDirection="column">
         {tally}
-        {isListed || sliding.list !== undefined ? roomFor('list-room', sliding.list, Math.min(kids.length, LIST_MAX + 1), [...kids.slice(0, LIST_MAX).map(row => {
+        {isListed || sliding.list !== undefined ? roomFor('list', Math.min(kids.length, LIST_MAX + 1), [...kids.slice(0, LIST_MAX).map(row => {
           const mark = STATES.find(x => x.state === row.state)
           return (
             <Box key={`subrow-${row.id}`} flexDirection="row" alignItems="center" paddingX={2}>
@@ -715,7 +715,7 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column">
         {rows}
-        {card ? roomFor('card-room', sliding.card, CARD_LINES[kind], card) : null}
+        {card ? roomFor('card', CARD_LINES[kind] - (cold ? NOTE_LINES : 0), card) : null}
         {sessions && isApp && !isCardDrawn ? <Box key="gap" height={0.3} /> : null}
         {sessions}
       </Box>

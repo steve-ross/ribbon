@@ -1,6 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
+import { GROW_MS, GROW_STEPS } from '../hooks/grow'
+
 const NOW = Date.parse('2098-12-31T22:00:00Z')
 const PROPS = { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 12, bodyColumns: 80, scroll: { offset: 0, bodyRows: 12 }, view: {} } as const
 const link = (id: string) => `claude://claude.ai/epitaxy/${id}`
@@ -43,6 +45,7 @@ test('a click lists the sub sessions, those that want you first, and a click on 
   expect(shown).toEqual([])
 
   await band.press({ key: 'subs-fold' })
+  await band.advance(300)
   expect(await titles()).toEqual([])
   await band.unmount()
 })
@@ -112,34 +115,46 @@ test('both views slide open and shut, and turn at once with less motion', async 
   await $.classic.SessionStart({ source: 'resume', seconds_since_last_response: 60, context_tokens: 770000, model: 'claude-opus-5-5' })
   await clock.advance(1)
   const band = await $.ui.mount({ plugin: 'ribbon', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
-  await band.advance(100)
-  for (const [button, room] of [['subs-fold', 'list-room'], ['cache-fold', 'card-room']] as const) {
-    const height = async () => (await band.find({ key: room }))?.props.height as number | undefined
-    await band.press({ key: button })
-    const heights = [await height()]
-    for (let i = 0; i < 4; i++) { await clock.advance(35); heights.push(await height()) }
-    for (let i = 1; i < heights.length; i++) expect(heights[i]!).toBeGreaterThan(heights[i - 1]!)
-    await clock.advance(35)
-    expect(await band.find({ key: room })).toBeDefined()
-    expect(await height()).toBeUndefined()
+  for (const [button, part] of [['subs-fold', 'list'], ['cache-fold', 'card']] as const) {
+    const strip = async () => (await band.find({ key: 'strip', in: `grow-${part}` }))?.props.height as number
+    const floats = async () => (await band.find({ key: `${part}-view` }))?.props.position === 'absolute'
+    const run = async (steps: number) => {
+      const seen: number[] = []
+      for (let i = 0; i < steps; i++) { await band.advance(GROW_MS); seen.push(await strip()) }
+      return seen
+    }
 
     await band.press({ key: button })
-    expect(await height()).toBeDefined()
-    await clock.advance(35)
+    expect(await floats()).toBe(true)
+    const up = await run(GROW_STEPS - 1)
+    for (let i = 1; i < up.length; i++) expect(up[i]!).toBeGreaterThan(up[i - 1]!)
+    await band.advance(GROW_MS * 2)
+    expect(await floats()).toBe(false)
+    expect(await strip()).toBe(0)
+
+    // Halfway shut, a click turns it round.
     await band.press({ key: button })
-    await clock.advance(35 * 6)
-    expect(await band.find({ key: room })).toBeDefined()
-    expect(await height()).toBeUndefined()
+    const down = await run(5)
+    for (let i = 1; i < down.length; i++) expect(down[i]!).toBeLessThan(down[i - 1]!)
+    await band.press({ key: button })
+    expect((await run(1))[0]!).toBeGreaterThan(down[4]!)
+    await band.advance(GROW_MS * GROW_STEPS)
+    expect(await floats()).toBe(false)
 
     await band.press({ key: button })
-    await clock.advance(35 * 6)
-    expect(await band.find({ key: room })).toBeUndefined()
+    await band.advance(GROW_MS * (GROW_STEPS + 2))
+    expect(await band.find({ key: `${part}-room` })).toBeUndefined()
   }
+
+  // A moving part that goes quiet never leaves a view half open.
+  await band.press({ key: 'subs-fold' })
+  await clock.advance(1500)
+  expect((await band.find({ key: 'list-view' }))?.props.position).toBeUndefined()
 
   await band.setMotionReduced(true)
   await band.press({ key: 'subs-fold' })
-  expect((await band.find({ key: 'list-room' }))?.props.height).toBeUndefined()
-  await band.press({ key: 'subs-fold' })
   expect(await band.find({ key: 'list-room' })).toBeUndefined()
+  await band.press({ key: 'subs-fold' })
+  expect((await band.find({ key: 'list-view' }))?.props.position).toBeUndefined()
   await band.unmount()
 })

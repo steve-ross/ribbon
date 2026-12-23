@@ -17,11 +17,11 @@ export type SubSession = { id: string; title: string; state: string; link: strin
 /** Every session under this one in the desktop app, at any depth, counted by state and listed as a tree, the branches that want the person first. */
 export type SubSessions = { total: number; working: number; waiting: number; unread: number; failed: number; list: SubSession[] }
 
-/** How far each view is open while it opens or closes, 0 to 1. A view at rest has no entry. */
-export type Slide = { card?: number; list?: number }
+/** What each view is doing while it opens or closes. A view at rest has no entry. */
+export type Slide = { card?: 'open' | 'hold' | 'shut'; list?: 'open' | 'hold' | 'shut' }
 
 declare module 'claude-code' {
   interface PluginState {
-    'ribbon': { windows: Window[]; cache: CacheFacts | null; fold: Fold | null; subs: SubSessions | null; subsOpen: boolean; slide: Slide; moves: boolean }
+    'ribbon': { windows: Window[]; cache: CacheFacts | null; fold: Fold | null; subs: SubSessions | null; subsOpen: boolean; slide: Slide }
   }
 }

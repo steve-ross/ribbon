@@ -10,9 +10,6 @@ import type { Mood, Pose, Tone } from './cache-art'
 type Props = { mood: Mood; hues: Record<Tone, string>; pixW: number; pixH: number }
 type State = { pose: Pose }
 
-/** What each instance last told the band about motion: only a moving part can see that setting. */
-const told = new WeakMap<object, boolean>()
-
 /** The mood each instance was last drawn with: its timer outlives the props it started under. */
 const moods = new WeakMap<object, Mood>()
 
@@ -34,10 +31,6 @@ const Robo: ClientModule<Props, State> = ({ mood, hues, pixW, pixH }, surface) =
   const isNew = !moods.has(surface)
   moods.set(surface, mood)
   if (isNew) start(surface)
-  if (told.get(surface) !== !surface.isMotionReduced) {
-    told.set(surface, !surface.isMotionReduced)
-    surface.post({ moves: !surface.isMotionReduced })
-  }
   const isStill = surface.isMotionReduced || !surface.isWindowFocused
   const pose = isStill || !surface.state ? POSES[mood] : surface.state.pose
   return (

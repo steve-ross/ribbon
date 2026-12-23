@@ -15,6 +15,10 @@ A free mod for Claude Code. It adds a slim band above your prompt that shows:
 It installs once and is there in every session after that. No commands to learn.
 
 <p align="center">
+  <img src="assets/ribbon-in-action.gif" alt="ribbon in action: the robot walks while Claude works, the cache card and the list of sub sessions open on a click, and an hour later the card shows the cold price with the robot asleep" width="100%">
+</p>
+
+<p align="center">
   <img src="assets/slim-warm.png" alt="ribbon, folded: 7D 90% left, 5H 39% left, cache warm with 57 minutes left, and a row counting three sub sessions" width="100%">
 </p>
 

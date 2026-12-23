@@ -117,7 +117,7 @@ The dots work like the app's sidebar, in your theme's colours:
 
 ### Opens and closes smoothly
 
-In the desktop app the cache card and the session list slide open and shut in about a quarter of a second, landing softly. If you've asked for reduced motion, they switch at once.
+In the desktop app the cache card and the session list slide open and shut in about a quarter of a second. If you've asked for reduced motion, they switch at once.
 
 ### Fits any width
 

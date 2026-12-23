@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import { GROW_MS, GROW_STEPS, pace } from '../hooks/grow'
+import { GROW_MS, GROW_STEPS, OPEN, SHUT, pace } from '../hooks/grow'
 
 const NOW = Date.parse('2098-12-31T22:00:00Z')
 const PROPS = { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 12, bodyColumns: 80, scroll: { offset: 0, bodyRows: 12 }, view: {} } as const
@@ -127,11 +127,12 @@ test('both views slide open and shut from the press, and turn at once with less 
     await band.press({ key: button })
     expect(await floats()).toBe(true)
     const up = await run(GROW_STEPS - 1)
-    for (let i = 1; i < up.length; i++) expect(up[i]!).toBeGreaterThan(up[i - 1]!)
+    for (let i = 1; i < up.length; i++) expect(up[i]!).toBeGreaterThanOrEqual(up[i - 1]!)
     await band.advance(GROW_MS * 2)
     expect(await floats()).toBe(false)
     const full = await strip()
-    expect(full).toBeGreaterThan(up.at(-1)!)
+    expect(up[0]!).toBeLessThan(full / 2)
+    expect(full).toBeGreaterThanOrEqual(up.at(-1)!)
 
     // Shutting starts from full height at the press, with no redraw to wait for.
     await band.press({ key: button })
@@ -140,12 +141,12 @@ test('both views slide open and shut from the press, and turn at once with less 
     for (let i = 1; i < down.length; i++) expect(down[i]!).toBeLessThan(down[i - 1]!)
     // Halfway, a click turns it round.
     await band.press({ key: button })
-    expect((await run(1))[0]!).toBeGreaterThan(down.at(-1)!)
+    expect((await run(3)).at(-1)!).toBeGreaterThan(down.at(-1)!)
     await band.advance(GROW_MS * GROW_STEPS)
     expect(await floats()).toBe(false)
 
     await band.press({ key: button })
-    expect(await band.findAll({ key: 'robo' })).toHaveLength(1)
+    expect(await band.findAll({ key: 'robo-moves' })).toHaveLength(1)
     await band.advance(GROW_MS * (GROW_STEPS + 1))
     expect(await band.find({ key: `${part}-room` })).toBeUndefined()
     expect(await band.findAll({ key: 'robo' })).toHaveLength(1)
@@ -164,12 +165,18 @@ test('both views slide open and shut from the press, and turn at once with less 
   await band.unmount()
 })
 
-test('the slide is quick off the mark and lands softly', () => {
-  const at = Array.from({ length: 21 }, (_, i) => pace(i / 20))
-  const speed = at.slice(1).map((y, i) => y - at[i]!)
-  expect([at[0], at[20]]).toEqual([0, 1])
-  expect(Math.min(...speed)).toBeGreaterThan(0)
-  expect(speed.indexOf(Math.max(...speed))).toBeLessThan(8)
-  expect(at[10]!).toBeGreaterThan(0.75)
-  expect(speed[19]!).toBeLessThan(0.01)
+test('opening lands softly, and closing ends without a creep', () => {
+  const speeds = (curve: typeof OPEN, steps: number) => {
+    const at = Array.from({ length: steps + 1 }, (_, i) => pace(curve, i / steps))
+    expect([at[0], at[steps]]).toEqual([0, 1])
+    return at.slice(1).map((y, i) => y - at[i]!)
+  }
+  const up = speeds(OPEN, 18)
+  expect(Math.min(...up)).toBeGreaterThan(0)
+  expect(up.indexOf(Math.max(...up))).toBeLessThan(7)
+  expect(up.at(-1)!).toBeLessThan(0.01)
+  const down = speeds(SHUT, 12)
+  expect(down[0]!).toBeLessThan(Math.max(...down) / 2)
+  // On a card of about 125 pixels, more than four of them in the last frame.
+  expect(down.at(-1)! * 125).toBeGreaterThan(4)
 })

@@ -557,18 +557,18 @@ export const register: Register = on => {
     const mood: Mood = e.props.isWorking ? 'work' : cold ? 'sleep' : 'rest'
     const room = roomOf(mood)
     const hues = { robo: hue, cap: 'error', trim: MUTED }
-    // A card on its way out keeps Robo until it is gone; the folded cache comes back after it.
+    // A card on its way out keeps the moving Robo; the folded cache comes back with a still one, so nothing pops in at the end.
     const isCardDrawn = open || sliding.card !== undefined
-    const robo = (
+    const roboAs = (canMove: boolean) => (
       <Box key="robo" mono position="relative" flexShrink={0} marginRight={1} width={room.w * PIX_W} height={room.h * PIX_H}>
-        {Client ? (
+        {Client && canMove ? (
           <Client key="robo-moves" module="./robo.tsx" props={{ mood, hues, pixW: PIX_W, pixH: PIX_H }} width="100%" height="100%" />
         ) : roboParts(POSES[mood], room.top).map((r, i) => (
           <Box key={`px-${i}`} position="absolute" left={r.x * PIX_W} top={r.y * PIX_H} width={r.w * PIX_W} height={r.h * PIX_H} backgroundColor={hues[r.tone]} />
         ))}
       </Box>
     )
-    const badge = isApp ? [robo, chip(WORD[mode])] : [chip(WORD[mode])]
+    const badge = isApp ? [roboAs(!isCardDrawn), chip(WORD[mode])] : [chip(WORD[mode])]
 
     // Folded on one row there is room for one figure: the price where it is known. The card has both.
     const isShort = kind === 'wide' && mine !== undefined
@@ -589,7 +589,7 @@ export const register: Register = on => {
         <Box key="row" flexDirection="row" flexWrap="wrap" paddingX={1} alignItems={isCardDrawn ? 'flex-start' : 'center'}>
           {label}
           {usage}
-          {isCardDrawn ? null : (
+          {open ? null : (
             <Box key="tail" flexDirection="row" flexShrink={0} alignItems="center">
               {badge}
               {summary}
@@ -603,7 +603,7 @@ export const register: Register = on => {
         <Box key="row" flexDirection="row" flexWrap="wrap" paddingX={1}>
           {label}
           {usage}
-          {isCardDrawn ? null : (
+          {open ? null : (
             <Box key="block" flexDirection="column" flexShrink={0} marginRight={2}>
               <Box flexDirection="row" alignItems="center">{badge}</Box>
               <Text color={hue} bold>{cold ? `${view.idle} idle` : `${Math.max(0, TTL_MIN - view.idleMin)}m left`}</Text>
@@ -653,7 +653,7 @@ export const register: Register = on => {
             {kind === 'tight' ? null : chip(WORD[mode])}
           </Box>
           <Box flexDirection="row" alignItems="center">
-            {kind === 'tight' ? null : robo}
+            {kind === 'tight' ? null : roboAs(true)}
             <Text size="title" color={TEXT} bold>{view.idle}</Text>
           </Box>
           {cold
